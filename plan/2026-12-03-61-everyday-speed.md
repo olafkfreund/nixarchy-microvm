@@ -1,0 +1,278 @@
+---
+status: draft
+issue: 61
+spec: spec/2026-12-03-61-everyday-speed.md
+coders:
+  1: codex   # small tricky pure logic in Model.js: names, labels, argv, transitions, the window match, with tests
+  2: coder   # view wiring: the suggested name, the template follow, select-on-focus, p then a digit
+  5: coder   # notification Process component, its cap and the three event sources, from step 1's helpers
+  6: coder   # Panel labelText and two manifest settings
+  7: coder   # README, docs/usage.md, AGENTS.md
+reviewers:
+  - codex    # plan reviewer (agent-team): this draft against the spec and the code
+  - agy      # diff reviewer: a provider other than the implementers (Codex and Claude)
+tiers:
+  1: standard  # local new logic with tests
+  2: standard  # routine view wiring with a Model test for the follow rule
+  3: heavy     # concurrency: a chain on the one mutation lock and the stream exit
+  4: standard  # one read-only Process and an exact-match lookup, with tests
+  5: standard  # new Process lifecycle with a cap; text is fixed phrases and names only
+  6: light     # two files, about 30 lines, existing settings tests
+  7: light     # docs only
+---
+
+# Plan: faster everyday use
+
+**Branch:** `feat/61-everyday-speed`, rebased onto `origin/main` `226ef17`,
+which has #59. Line numbers were read there.
+
+## Decisions carried from the intent and the spec
+
+1. **`c`, then Enter, gives a running disposable VM.**
+   - The name is pre-filled with `Model.suggestName(template, rows)`, which
+     is `<template>-N` with the smallest free `N ≥ 1`, or `""` if the result
+     would fail `isVmName(…, "disposable")`.
+   - It is used only for a new disposable create: not for an edit, `i`, or a
+     permanent VM.
+   - It follows a template change while the name still equals the
+     suggestion.
+   - The Name text is selected when focused with a suggestion.
+   - Start-now is on by default, and `startAfterCreate` (`Model.js:1312`)
+     already chains the run.
+2. **`p`, then a digit, creates from a preset at any time.**
+   - It arms a one-key pick with a hint from `presetLine` (`Model.js:2254`).
+   - A digit goes through `presetIndex` (`Model.js:2250`) and `pickPreset`.
+   - Any other key disarms it.
+   - `p` is hidden when there are no presets.
+   - The empty-state digits are unchanged.
+3. **Enter on a stopped disposable VM starts it, then opens its console** once
+   `run --detach` exits 0.
+   - `consoleAfter` is cleared by any other exit or a newer mutation.
+   - A permanent VM keeps today's Enter.
+4. **Notifications go out only when no surface is open** (`!active`):
+   - a start finished (with an "Open console" action);
+   - a start failed;
+   - a delete gave up;
+   - a permanent unit failed.
+
+   Details:
+   - Unit failures come from `newlyFailed(prev, now)` across two successive
+     reads; the first read is silent.
+   - No new timer: the reads happen on the bar's existing poll or while a
+     surface is open.
+   - Text holds a name and a fixed phrase only.
+   - Actions use `--wait` in a Process created per notification, at most 4
+     waiting at once.
+   - Setting `notify`, default true.
+5. **The bar label:** the running count, `•` for a pending apply, `…` during a
+   build. Setting `showCount`, default true, hides only the count.
+6. **One console per VM:**
+   - The app id is `org.omarchy.microvm-console-<name>`, for both the
+     disposable console and the permanent SSH console.
+   - Before launching, `hyprctl clients -j` is matched by exact class, and the
+     window is focused with
+     `hyprctl dispatch 'hl.dsp.focus({ window = "address:<addr>" })'`. The
+     address is checked against `^0x[0-9a-f]{1,16}$`.
+   - A failed or slow lookup (2 s) launches as today.
+   - Not `omarchy-launch-or-focus-tui`: its `\b` regex matches `t1` against
+     `t1-x`.
+
+## Steps
+
+One commit per step, citing it as `(#61, step N)`.
+
+### 1. Pure logic in `Model.js`
+
+**Files:** `Model.js` and `tests/model/*.test.js`.
+
+Add, each with tests:
+
+- **`suggestName(template, rows)`:**
+  - gaps (`shell-1` taken, `shell-3` taken: gives `shell-2`);
+  - permanent rows ignored;
+  - the 40-character limit, and a long template giving `""`.
+- **`followSuggestion(form, prevSuggestion, rows)`:** returns the new name
+  when `form.name === prevSuggestion`, and otherwise `form.name`.
+- **`glyphLabel({running, pending, streaming, showCount})`**, per the spec's
+  table.
+- **`notifyArgv(event)`:**
+  - for `{kind: "started"|"startFailed"|"deleteTimeout"|"unitFailed", name,
+    code?}`;
+  - `["notify-send", "-a", "MicroVMs", …]`, with `-u critical` for failures
+    and `--wait -A console=Open console` only for `started`;
+  - `null` for a name failing `isReportedName`.
+- **`newlyFailed(prevUnits, units)`:** names whose `active` became `failed`.
+  `prevUnits === null` (the first read) gives `[]`.
+- **`consoleWindow(clientsJson, appId)`:** an exact class match, the `t1` vs
+  `t1-x` case, bad JSON gives `""`, and an address must match
+  `^0x[0-9a-f]{1,16}$`.
+- **`focusWindowArgv(address)`**, or `null`.
+- **`consoleAppId(name)`** is `"org.omarchy.microvm-console-" + name`.
+  - `consoleArgv` (`Model.js:1440`) and `sshArgv` (`Model.js:1492`) gain the
+    VM name and use it.
+  - `sshArgv(port, sshKey, keys, home, name)`.
+  - Grep all callers and update them, with the tests in `commands.test.js`.
+- **`actionsFor`** (`Model.js:1617`): a stopped disposable row gets
+  `startConsole` on `enter`, enabled only when free. `verbForKey(row, s,
+  "enter")` returns `startConsole` there.
+- **`SHORTCUTS`:**
+  - `enter  e`: "Open the console; on a stopped disposable VM, start it first";
+  - add `p`: "Then 1-9: create from that preset".
+- **`settingsFor`** (`Model.js:806`) reads `notify` and `showCount` with
+  `true` defaults.
+
+**Check:** `node tests/run.js`.
+
+**Traps:**
+- The `keys.test.js` drift alarm.
+- `form.test.js` caps a key label at 12 characters.
+- Argv only, never `sh -c`.
+
+### 2. Quick create and `p`
+
+**Files:** `MicrovmView.qml` (`openForm` `:187`, `handleTextKey` `:432`, the
+hint line) and `CreateForm.qml` (the name field, `setValue` for `template`).
+
+- **`openForm("disposable", "name")`** sets `form.name =
+  Model.suggestName(form.template, MicrovmState.allRows)` for a new
+  disposable create, and records `suggested`.
+- **On a template change in the form**, `form.name =
+  Model.followSuggestion(…)`, and `suggested` is recomputed.
+- **The name `TextField` calls `selectAll()`** when it gets focus while its
+  text equals `suggested`.
+- **`p` in `handleTextKey`** sets `presetArmed = true` and shows
+  `presetLine` in the hint. The next text key goes to `presetIndex`, and a
+  digit opens the form and calls `pickPreset` as the empty-state branch does.
+  Any other key disarms it.
+
+**Check:** `node tests/run.js` and `nix flake check`.
+
+**Traps:**
+- Presets still cannot set `startNow` or the name.
+- `openForm` refuses until the upstream verdict; never fill a hidden form.
+
+### 3. Enter on a stopped VM: start, then console
+
+**Tier:** heavy, done by the manager.
+
+**Files:**
+
+- `MicrovmState.qml`:
+  - `start(row, thenConsole)` (`:364`) sets `consoleAfter = row.name` when
+    `thenConsole` and the stream starts;
+  - `streamProcess.onExited` (`:1005`): on code 0, when `consoleAfter`
+    equals the name in `streamTitle` (`"run <name>"`), call
+    `openConsole(row)`, the step 4 helper;
+  - always clear `consoleAfter`;
+  - `run()` clears it too, for a newer mutation.
+- `MicrovmView.qml`:
+  - `dispatch` handles `startConsole` with `MicrovmState.start(row, true)`
+    and `setMode("log")`.
+
+**Tests:** `commands.test.js` for `actionsFor` and `verbForKey`, plus a Model
+helper `consoleAfterExit(consoleAfter, streamTitle, code)` returning the name
+or `""`, with tests.
+
+**Check:** `node tests/run.js`, then live: Enter on a stopped `t1`.
+
+**Trap:** one mutation at a time; the console launch itself never locks.
+
+### 4. Console lookup and focus
+
+**File:** `MicrovmState.qml`. `console_(row)` (`:583`) becomes
+`openConsole(row)`:
+
+- start `clientsProcess` (`hyprctl clients -j`, `timeout 2`);
+- on exit, `addr = Model.consoleWindow(out, Model.consoleAppId(row.name))`;
+- `detach(addr ? Model.focusWindowArgv(addr) : launchArgv)`.
+
+**Check:** `node tests/run.js`, then live: Enter twice on a running `t1`
+focuses one window.
+
+**Trap:** a lookup still running when a second Enter arrives is ignored
+rather than queued. Quickshell drops a command assigned to a running Process.
+
+### 5. Notifications
+
+**File:** `MicrovmState.qml`.
+
+- **`Component { id: notifier; Process { … } }`**, created with
+  `createObject` per `--wait` notification. Its `stdout` `console` calls
+  `openConsole`. It is destroyed on exit, and a counter caps it at 4.
+- **Other notifications** use `Quickshell.execDetached`.
+- **The sources:**
+  - `streamProcess.onExited`: started or startFailed, with the name from
+    `streamTitle`;
+  - the deadline timer: deleteTimeout;
+  - `unitsProcess.onExited` (`:756`): `newlyFailed(prevUnits, units)`, then
+    `prevUnits = units`, with `prevUnits` starting as `null`.
+- **Gating:** each one only when `!root.active` and the `notify` setting is
+  on.
+
+**Check:** `node tests/run.js`, then live with the menu closed: a start, and
+a failed start (a bad template set with `set-template`).
+
+**Traps:**
+- "Nothing polls while every surface is closed": no new timer.
+- No command output in any notification text.
+
+### 6. The bar label and settings
+
+**Files:**
+
+- `Panel.qml:84`: `labelText: Model.glyphLabel({ running:
+  MicrovmState.counts.running, pending: MicrovmState.counts.pending > 0 ||
+  MicrovmState.featureState.serviceQueued, streaming: MicrovmState.streaming,
+  showCount: settings.showCount })`. Read how `Panel.qml` gets its settings
+  today.
+- `manifest.json`: `notify` and `showCount` booleans, default `true`, in the
+  existing settings schema style.
+
+**Check:** `node tests/run.js` (`settings.test.js`) and `nix flake check`.
+
+### 7. Docs
+
+**Files:** `README.md`, `docs/usage.md` and `AGENTS.md`.
+
+- **README:** the keys `enter`, `p`; the two settings; notifications; the bar
+  label.
+- **`docs/usage.md`:**
+  - the two-key create;
+  - presets with `p`;
+  - notifications, and when they don't fire: no bar placed and the menu
+    closed;
+  - one console per VM.
+- **`AGENTS.md`:** add a rule that notification text holds a VM name and a
+  fixed phrase, never command output (by hand). Update "Nothing polls while
+  every surface is closed" to say notifications ride the existing polls.
+
+**Check:** `nix flake check` (`docs-sync`).
+
+## Tests
+
+```bash
+node tests/run.js
+nix flake check
+nix build && omarchy plugin validate "$(readlink -f result)"
+```
+
+Live on p620, by AGENTS.md "Verifying live" and the memory note on shell
+restarts. Use the Hyprland signature from the directory with `.socket.sock`,
+and run the restart in the foreground.
+
+1. **Quick create:** `c`, Enter gives `shell-1`, running.
+2. **Presets:** `p`, then `1`, with VMs listed, if a preset exists.
+3. **Start then console:** Enter on a stopped `t1` shows the log, then its
+   console.
+4. **One console:** Enter again on `t1` focuses the same window.
+5. **Notifications:** with the menu closed, start `t1` from the CLI and see
+   nothing (not ours). Then start it from the bar popup, close the popup at
+   once, and see "t1 is running".
+6. **Bar label:** `1` while `t1` runs, and `…` during a build.
+7. **Settings off:** no label count, and no notification.
+8. **Cleanup:** stop, then `nixarchy vm rm` for `t1` and `shell-1` one by
+   one; restore the plugin link; check the bar.
+
+## Rollback
+
+Revert the PR. There is no state, no files written, and no migration.
