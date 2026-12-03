@@ -350,3 +350,10 @@ test("logsArgv follows the user unit for a disposable VM (#59, step 4)", () => {
   eq(Model.logsArgv("p1", "permanent"), Model.logsArgv("p1"))
   eq(Model.logsArgv("bad name", "disposable"), null)
 })
+
+test("focusOk needs exit 0 and ok, so a failed focus falls back to a launch (#61, step 4)", () => {
+  ok(Model.focusOk(0, "ok\n"))
+  ok(!Model.focusOk(0, "Invalid dispatcher"))
+  ok(!Model.focusOk(1, "ok"))
+  ok(!Model.focusOk(0, ""))
+})

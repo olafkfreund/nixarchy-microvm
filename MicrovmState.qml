@@ -580,9 +580,33 @@ Singleton {
     return allowed(row, "secrets") && run([Model.secretClearArgv(row.name)], "clearing secrets", row.key)
   }
 
+  // Enter on a running row: its console, one window per VM.
   function console_(row) {
-    if (!Model.actionFor(row, root.featureState, "console")) return false
-    return detach(row.kind === "permanent" ? Model.sshArgv(row.sshPort, row.sshKey, root.sshKeys, root.home, row.name) : Model.consoleArgv(row.name))
+    return root.launchConsole(Model.consoleTarget(row, root.featureState, root.sshKeys, root.home))
+  }
+
+  // One console per VM: focus the window whose class is the target's app id,
+  // or launch it. Never locks, never polls. A request while a lookup runs, or
+  // within 3 s of launching the same console, is dropped: the terminal may not
+  // be listed by hyprctl yet, and a second launch would open a duplicate.
+  property var consoleRequest: null
+  property var consoleLaunching: ({})
+
+  function launchConsole(target) {
+    if (!target) return false
+    if (clientsProcess.running) return true
+    if ((root.consoleLaunching[target.appId] || 0) > Date.now()) return true
+    root.consoleRequest = target
+    clientsProcess.command = Model.clientsArgv()
+    clientsProcess.running = true
+    return true
+  }
+
+  function launchNow(target) {
+    var marks = Object.assign({}, root.consoleLaunching)
+    marks[target.appId] = Date.now() + 3000
+    root.consoleLaunching = marks
+    detach(target.launchArgv)
   }
 
   function logs(row) {
@@ -1035,4 +1059,32 @@ Singleton {
   }
 
   Process { id: copyProcess }
+
+  Process {
+    id: clientsProcess
+    stdout: StdioCollector { id: clientsOut; waitForEnd: true }
+    onExited: function(code) {
+      var target = root.consoleRequest
+      root.consoleRequest = null
+      if (!target) return
+      var address = code === 0 ? Model.consoleWindow(clientsOut.text, target.appId) : ""
+      if (!address) { root.launchNow(target); return }
+      focusProcess.target = target
+      focusProcess.command = Model.focusWindowArgv(address)
+      focusProcess.running = true
+    }
+  }
+
+  // hyprctl dispatch says "ok" when the dispatcher ran; anything else (an
+  // older Hyprland, a window gone since the lookup) launches instead.
+  Process {
+    id: focusProcess
+    property var target: null
+    stdout: StdioCollector { id: focusOut; waitForEnd: true }
+    onExited: function(code) {
+      var target = focusProcess.target
+      focusProcess.target = null
+      if (target && !Model.focusOk(code, focusOut.text)) root.launchNow(target)
+    }
+  }
 }

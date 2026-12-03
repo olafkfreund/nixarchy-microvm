@@ -1504,6 +1504,11 @@ function consoleWindow(clientsJson, appId) {
   return ""
 }
 
+// Whether `hyprctl dispatch` ran the focus: exit 0 and the word "ok".
+function focusOk(code, stdout) {
+  return code === 0 && trim(stdout) === "ok"
+}
+
 function focusWindowArgv(address) {
   return isWindowAddress(address) ? ["hyprctl", "dispatch", 'hl.dsp.focus({ window = "address:' + address + '" })'] : null
 }
