@@ -1568,7 +1568,6 @@ function runDetachArgv(name) {
 
 function runForwardingArgv(name, selectedLanes, supportedLanes) {
   if (typeof name !== "string" || trim(name) !== name || !isReportedName(name)) return null
-  if (!Array.isArray(selectedLanes) || !Array.isArray(supportedLanes)) return null
   var selected = forwardingLanes(selectedLanes)
   var supported = forwardingLanes(supportedLanes)
   if (!selected.length || selected.length !== selectedLanes.length ||
