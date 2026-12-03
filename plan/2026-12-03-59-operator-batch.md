@@ -40,3 +40,14 @@ Revert the shortcut package. Ordinary guest operations remain available.
 - claude r1 F1 [blocker] The action runner writes a negative answer to stdin => fixed (Step 1 requires a noninteractive host verb)
 - claude r1 F2 Capture successful help, never infer a capability from an error => fixed (Step 1 and Node tests)
 - claude r1 F3 [blocker] A second surface can accept a stale question => fixed (singleton epoch and repeat case)
+
+The agy diff review found no code blocker. The recorded failure reaches the
+plugin as the host's single aggregate stderr line. The exact shipped host
+command remains a publication prerequisite.
+
+## Evidence
+
+- 1: `node tests/run.js` → 212 passed.
+- 1: `nix flake check -L`, the package build and plugin validation → passed.
+- 1: Offscreen Quickshell with two list surfaces → old or failed help, Cancel and a stale confirmation made no call. Accepting once made exactly one call with the batch verb and preserved the host failure summary.
+- 1 red: Remove only the singleton epoch check → the same Quickshell fixture failed with “stale other-surface confirmation dispatched again”.
