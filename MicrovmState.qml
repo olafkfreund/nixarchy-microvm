@@ -379,7 +379,9 @@ Singleton {
     // Stop, wait for the list to say stopped, then run with the build log: one hold throughout.
     if (!run([Model.stopVmArgv(row.name)], "restarting", row.key,
         { kind: "wait", then: "stream", name: row.name, since: Date.now(), resent: false })) return false
+    root.streamTitle = "restart " + row.name
     root.log = ["$ nixarchy-vm stop " + row.name]
+    root.pendingLines = []
     root.streamExit = -1
     return true
   }
@@ -447,7 +449,7 @@ Singleton {
   function advance(decision) {
     if (root.next === null) return
     var step = decision
-    if (step.do === "stream") root.beginStream(Model.runDetachArgv(step.name), "run " + step.name, true)
+    if (step.do === "stream") { deadlineTimer.stop(); waitTimer.stop(); root.beginStream(Model.runDetachArgv(step.name), "run " + step.name, true) }
     else if (step.do === "rm") { deadlineTimer.stop(); waitTimer.stop(); root.launch(actionProcess, Model.rmVmArgv(step.name)) }
     else if (step.do === "stop") root.launch(actionProcess, Model.stopVmArgv(step.name))
     else if (step.do === "wait") waitTimer.restart()

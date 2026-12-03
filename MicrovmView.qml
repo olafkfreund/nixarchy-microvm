@@ -248,6 +248,8 @@ FocusScope {
     // Read the old mode before assigning: leaving the form ends any call it
     // started, so a reply cannot land against a form that is gone.
     if (root.mode === "form" && next !== "form") MicrovmState.resetAgent(root.surface)
+    // Whatever was typed into the secrets fields goes with the mode, a mistaken paste included.
+    if (root.mode === "secrets" && next !== "secrets") { secretName.text = ""; secretRef.text = ""; root.secretProblem = "" }
     root.mode = next
     root.agentNotice = ""
     root.helpOpen = false
@@ -256,6 +258,7 @@ FocusScope {
 
   // Called when the surface closes.
   function dismiss() {
+    if (mode === "secrets") setMode("list")
     view = "list"
     helpOpen = false
     agentNotice = ""
@@ -318,6 +321,7 @@ FocusScope {
   function cycleSecretSource(delta) {
     var list = Model.SECRET_SOURCES
     root.secretSource = list[(list.indexOf(root.secretSource) + delta + list.length) % list.length]
+    if (root.secretSource === "typed") secretRef.text = ""
     root.secretProblem = ""
   }
 

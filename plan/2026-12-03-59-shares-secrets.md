@@ -387,6 +387,30 @@ Plus `keys.test.js` and `rows.test.js` for `actionsFor`.
 **Check:** `nix flake check`. Its `docs-sync` check must pass if a
 `(checked: …)` tag is added.
 
+## Deviations recorded during implementation
+
+- **Step 2 (lead):** `machineSnippet` takes the feature flags, so on an older
+  nixarchy a `:rw` share is refused on the write path too, not only in the
+  form.
+- **Step 4 (lead):** `removeWaitStep` still returns `"rm"` for "stopped"; it
+  does not return `"done-waiting"`. `continueAfter` routes it by `next.then`,
+  and a missing `then` keeps today's delete. The deadline text is taken
+  before `abandon()` clears the step. agy's diff review: the restart sets the
+  log's title and clears buffered lines, and the stream step stops the wait
+  timers, as `rm` does.
+- **Step 5 (lead):**
+  - Typed import is a branch of `MicrovmState.importSecret`, not a separate
+    `typedSecret`.
+  - A secret verb's failure goes through `Model.secretFailure` (exit code
+    only) instead of `processFailure` with empty streams.
+  - `C` works on the Source field, which has the focus when the mode opens.
+  - Arrow keys also cycle the source, so they are on the shortcut sheet.
+  - agy's diff review: the name and reference fields are cleared on leaving
+    the mode and when switching to typed.
+- **Steps 6 and 7 (Claude worker):** the overview card has one more line for
+  shares and secrets. The docs leave out `/mnt/.work` and `/mnt/.share`,
+  which are internal to the guest.
+
 ## Tests
 
 Expected: all green.

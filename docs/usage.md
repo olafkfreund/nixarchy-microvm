@@ -279,8 +279,7 @@ closed plugin (the `create` payload) shows them from the next open.
        on the host, and `/nix`, `/mnt/host`, `/proc`, `/sys`, `/dev`, `/run`
        and `/etc` in the guest. A disposable VM takes up to four, set when you
        create it.
-       The guest path must be absolute and cannot be `/`, `/nix` or `/mnt/host`,
-       which the guest already uses, and two shares on the same VM cannot use the
+       The guest path must be absolute, and two shares on the same VM cannot use the
        same guest path ("Two shares mount at <path>"). Neither side may contain
        a `.` or `..` segment — write the path you mean in full rather than
        reaching through a parent. `~/` needs a plain absolute `HOME`; if yours
