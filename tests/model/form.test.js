@@ -1,12 +1,13 @@
 const { test, eq, ok, Model, TEMPLATES, SNIPPET, LIST_JSON, UNITS_JSON, APPS_NIX, PENDING_JSON } = require("../harness.js")
 
 const HOME = "/home/user"
+const STATE_DIR = HOME + "/.local/state/nixarchy/microvm"
 const rows = Model.disposableRows(Model.parseVmList(LIST_JSON))
   .concat(Model.permanentRows(Model.parseUnits(UNITS_JSON), Model.parseMachineLines(APPS_NIX), Model.parsePending(PENDING_JSON)))
 const KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGtestkey"
 const form = (over, kind) => Object.assign(Model.emptyForm(kind || "permanent"), { name: "t1" }, over || {})
-const errors = (over, kind) => Model.validateForm(form(over, kind), rows, TEMPLATES, HOME).errors
-const snippet = (over) => Model.machineSnippet(form(over), rows, TEMPLATES, HOME)
+const errors = (over, kind) => Model.validateForm(form(over, kind), rows, TEMPLATES, HOME, STATE_DIR).errors
+const snippet = (over) => Model.machineSnippet(form(over), rows, TEMPLATES, HOME, STATE_DIR)
 
 // Everything that means something to a shell or to Nix's string syntax.
 const HOSTILE = ["$(id)", "`id`", "a;b", "a|b", "a&b", "a>b", "a<b", "a'b", 'a"b', "a\\b", "a\nb", "${HOME}", "a b"]
@@ -37,13 +38,13 @@ test("a pathological HOME blocks ~/ shares, not absolute ones (#22)", () => {
   const BAD = ["/home/${builtins.currentTime}", 'a"b'.replace("a", "/home/"), "/home/a\\b", "", "/home/a b", "~/x", "/home/../root"]
   for (const bad of BAD) {
     const f = form({ shares: "~/src:/mnt/src" })
-    ok(Model.validateForm(f, rows, TEMPLATES, bad).errors.shares, "shares error for HOME " + JSON.stringify(bad))
-    eq(Model.machineSnippet(f, rows, TEMPLATES, bad), null)
+    ok(Model.validateForm(f, rows, TEMPLATES, bad, STATE_DIR).errors.shares, "shares error for HOME " + JSON.stringify(bad))
+    eq(Model.machineSnippet(f, rows, TEMPLATES, bad, STATE_DIR), null)
     eq(Model.expandHome("~/src", bad), null)
     // An absolute share never needs HOME, so it is unaffected.
     const abs = form({ shares: "/srv:/mnt/srv" })
-    eq(Model.validateForm(abs, rows, TEMPLATES, bad).errors, {})
-    ok(Model.machineSnippet(abs, rows, TEMPLATES, bad), "absolute share still writes under a bad HOME")
+    eq(Model.validateForm(abs, rows, TEMPLATES, bad, STATE_DIR).errors, {})
+    ok(Model.machineSnippet(abs, rows, TEMPLATES, bad, STATE_DIR), "absolute share still writes under a bad HOME")
     eq(Model.expandHome("/srv", bad), "/srv")
   }
 })
@@ -91,12 +92,15 @@ test("name rules differ per kind, and a name in use is refused only on create", 
   ok(errors({ name: "" }).name)
   for (const bad of HOSTILE.concat(["1abc", "Abc", "a_b", "-x", "x".repeat(33)])) ok(errors({ name: bad }).name, JSON.stringify(bad))
   eq(errors({ name: "dev-box-2" }), {})
-  for (const bad of HOSTILE.concat(["1abc", "-x", "x".repeat(65)])) ok(errors({ name: bad }, "disposable").name, JSON.stringify(bad))
+  for (const bad of HOSTILE.concat(["1abc", "-x"])) ok(errors({ name: bad }, "disposable").name, JSON.stringify(bad))
+  eq(errors({ name: "x".repeat(40) }, "disposable"), {})
+  ok(errors({ name: "x".repeat(41) }, "disposable").name.endsWith("at most 40"))
+  eq(errors({ name: "x".repeat(41), editing: true }, "disposable"), {})
   eq(errors({ name: "Dev_box" }, "disposable"), {})
   ok(errors({ name: "bob" }, "disposable").name)      // exists as a disposable VM
   eq(errors({ name: "bob" }), {})                       // but not as a permanent one
   ok(errors({ name: "p1" }).name)
-  eq(Model.validateForm(Object.assign(form({ name: "p1" }), { editing: true }), rows, TEMPLATES, HOME).errors, {})
+  eq(Model.validateForm(Object.assign(form({ name: "p1" }), { editing: true }), rows, TEMPLATES, HOME, STATE_DIR).errors, {})
   eq(errors({ name: "Old_VM", editing: true }), {})
   eq(errors({ name: "1box", editing: true }, "disposable"), {})
   ok(errors({ name: "Old_VM" }).name)
@@ -113,12 +117,12 @@ test("template must come from the parsed list", () => {
 test("memory, cores and port are bounded integers; the port may be empty", () => {
   for (const bad of ["", "0", "255", "131073", "4G", "1e3", "-1", "4096.0", "$(id)"]) ok(errors({ memory: bad }).memory, bad)
   ok(!errors({ memory: "9000" }).memory)
-  ok(Model.validateForm(form({ memory: "9000" }), rows, TEMPLATES, HOME).warnings.memory)
+  ok(Model.validateForm(form({ memory: "9000" }), rows, TEMPLATES, HOME, STATE_DIR).warnings.memory)
   for (const bad of ["", "0", "65", "two"]) ok(errors({ cores: bad }).cores, bad)
   for (const bad of ["22", "80", "65536", "abc", "22 22"]) ok(errors({ sshPort: bad }).sshPort, bad)
   eq(errors({ sshPort: "" }), {})
   eq(errors({ sshPort: "2223", sshKey: KEY }), {})
-  ok(Model.validateForm(form({ sshPort: "2222" }), rows, TEMPLATES, HOME).warnings.sshKey)
+  ok(Model.validateForm(form({ sshPort: "2222" }), rows, TEMPLATES, HOME, STATE_DIR).warnings.sshKey)
 })
 
 test("a permanent SSH port cannot duplicate another machine's numeric port", () => {
@@ -148,21 +152,30 @@ test("shares: host:guest pairs, guest normalised, reserved paths refused", () =>
     ok(errors({ shares: bad }).shares, bad)
   }
   eq(errors({ shares: "~/src:/mnt/src  /srv:/mnt//srv/" }), {})
-  eq(Model.parseShares("~/src:/mnt/src /srv:/mnt//srv/", HOME).shares, [
-    { source: "/home/user/src", mountPoint: "/mnt/src" },
-    { source: "/srv", mountPoint: "/mnt/srv" }
+  eq(Model.parseShares("~/src:/mnt/src /srv:/mnt//srv/", HOME, "permanent", STATE_DIR).shares, [
+    { source: "/home/user/src", mountPoint: "/mnt/src", readOnly: true },
+    { source: "/srv", mountPoint: "/mnt/srv", readOnly: true }
   ])
   eq(Model.normalizeGuestPath("/mnt//a/b/"), "/mnt/a/b")
   eq(Model.normalizeGuestPath("/"), "/")
   eq(Model.normalizeGuestPath("/a/../b"), null)
-  ok(Model.validateForm(form({ shares: "~:/mnt/home" }), rows, TEMPLATES, HOME).warnings.shares === undefined)
-  ok(Model.validateForm(form({ shares: HOME + ":/mnt/home" }), rows, TEMPLATES, HOME).warnings.shares)
+  eq(errors({ shares: "~:/mnt/home" }).shares, "share source is your home directory")
+  eq(errors({ shares: HOME + ":/mnt/home" }).shares, "share source is your home directory")
 })
 
 test("shares cannot repeat a normalized guest path within one machine", () => {
-  eq(Model.parseShares("/a:/mnt/a /b:/mnt//a/", HOME), { error: "Two shares mount at /mnt/a" })
+  eq(Model.parseShares("/a:/mnt/a /b:/mnt//a/", HOME, "permanent", STATE_DIR), { error: "Two shares mount at /mnt/a" })
   eq(errors({ shares: "/a:/mnt/a /b:/mnt//a/" }).shares, "Two shares mount at /mnt/a")
   eq(errors({ shares: "/a:/mnt/src" }), {}) // p1 uses this path in a different VM
+})
+
+test("permanent read-write shares require upstream support when features are given", () => {
+  const check = (shares, features) => Model.validateForm(form({ shares }), rows, TEMPLATES, HOME, STATE_DIR, features).errors
+  const unsupported = { shares: "this nixarchy has no read-write shares; update nixarchy" }
+  eq(check("/a:/mnt/a:rw", { shares: false }), unsupported)
+  eq(check("/a:/mnt/a:rw", {}), unsupported)
+  eq(check("/a:/mnt/a:rw", { shares: true }), {})
+  eq(check("/a:/mnt/a:ro", { shares: false }), {})
 })
 
 test("share tags are the guest basename, unique, and never a built-in", () => {
@@ -176,9 +189,10 @@ test("machineSnippet writes every field, defaults included, from validated value
   eq(snippet({}), '{ template = "shell"; autostart = true; memory = 1024; cores = 1; sshPort = null; shares = [ ]; }')
   eq(snippet({ autostart: false, shares: "/a:/mnt/a /b:/mnt/a" }), null)
   eq(snippet({ autostart: false, shares: "/a:/mnt/a /b:/data/a" }), '{ template = "shell"; autostart = false; memory = 1024; cores = 1; sshPort = null; shares = [ { source = "/a"; mountPoint = "/mnt/a"; tag = "a"; } { source = "/b"; mountPoint = "/data/a"; tag = "a-2"; } ]; }')
+  eq(snippet({ shares: "~/src:/mnt/src:rw", template: "python", memory: "4096", cores: "2", sshPort: "2223", sshKey: KEY }), SNIPPET.replace("sshPort = 2222", "sshPort = 2223").replace('tag = "src";', 'tag = "src"; readOnly = false;'))
   eq(snippet({ name: "$(id)" }), null)
   eq(snippet({ shares: "/a:/nix" }), null)
-  eq(Model.machineSnippet(form({}, "disposable"), rows, TEMPLATES, HOME), null)
+  eq(Model.machineSnippet(form({}, "disposable"), rows, TEMPLATES, HOME, STATE_DIR), null)
   // No " \ or ${ can reach the line: every string in it comes from an allowlist.
   const line = snippet({ template: "python", memory: "4096", cores: "2", sshPort: "2223", shares: "~/src:/mnt/src", sshKey: KEY })
   ok(!/\\|\$\{/.test(line))
@@ -195,6 +209,7 @@ test("parse(emit(f)) equals f's normalised fields, across the field space (#22)"
     "",
     "/srv:/mnt/srv",
     "/a:/mnt/a /b:/mnt/b /c:/mnt/c",
+    "/a:/mnt/a:ro /b:/mnt/b:rw /c:/mnt/c",
     "~/src:/mnt/src",
     "~/c++:/mnt/c++",
     "/a:/mnt/" + "x".repeat(65),
@@ -208,7 +223,7 @@ test("parse(emit(f)) equals f's normalised fields, across the field space (#22)"
           for (const sshKey of ["", KEY]) {
             for (const shares of SHARES) {
               const f = form({ template, autostart, memory, cores, sshPort, sshKey, shares })
-              const sn = Model.machineSnippet(f, rows, TEMPLATES, HOME)
+              const sn = Model.machineSnippet(f, rows, TEMPLATES, HOME, STATE_DIR)
               ok(sn, "emits: " + JSON.stringify({ template, memory, sshPort, shares }))
               const back = Model.parseMachineSnippet(sn)
               ok(back, "reads back: " + sn)
@@ -219,9 +234,9 @@ test("parse(emit(f)) equals f's normalised fields, across the field space (#22)"
               eq(back.sshPort, sshPort === "" ? null : parseInt(sshPort, 10))
               eq(back.sshKey, Model.normalizeSshKey(sshKey))
               // shares come back as the source:mountPoint pairs parseShares
-              // produced: ~ expanded, the guest path canonical, tags gone.
-              const want = Model.parseShares(shares, HOME).shares
-                .map(sh => sh.source + ":" + sh.mountPoint).join(" ")
+              // produced: ~ expanded, the guest path canonical, :rw retained.
+              const want = Model.parseShares(shares, HOME, f.kind, STATE_DIR).shares
+                .map(sh => sh.source + ":" + sh.mountPoint + (sh.readOnly ? "" : ":rw")).join(" ")
               eq(back.shares, want)
               checked++
             }
@@ -234,7 +249,7 @@ test("parse(emit(f)) equals f's normalised fields, across the field space (#22)"
 
   const again = Model.formFromRow(Object.assign({ kind: "permanent", name: "t1" },
     Model.parseMachineSnippet(snippet({})), { memory: "1024", cores: "1", sshPort: "" }))
-  eq(Model.machineSnippet(again, rows, TEMPLATES, HOME), snippet({}))
+  eq(Model.machineSnippet(again, rows, TEMPLATES, HOME, STATE_DIR), snippet({}))
 })
 
 test("parseMachineSnippet refuses anything outside the grammar", () => {
@@ -277,7 +292,7 @@ test("advanced: set from a row with SSH or shares, never emitted", () => {
   eq(Model.formFromRow(Model.rowByName(rows, "disposable", "alice")).advanced, false)
   eq(Model.visibleFields(form({ advanced: true }), {}).map(x => x.key).slice(-4), ["advanced", "sshPort", "sshKey", "shares"])
   eq(Model.visibleFields(form({ advanced: false }), {}).map(x => x.key).slice(-1), ["advanced"])
-  ok(!Model.machineSnippet(form({ advanced: true }), rows, TEMPLATES, HOME).includes("advanced"))
+  ok(!Model.machineSnippet(form({ advanced: true }), rows, TEMPLATES, HOME, STATE_DIR).includes("advanced"))
 })
 
 test("startAfterCreate: only a new disposable VM that asks for it", () => {
@@ -342,6 +357,30 @@ test("keysMatching filters by file or key, and takes a sequence wrapper (B1 clea
 
 test("a permanent VM removed but not yet applied frees its name for a new one (review)", () => {
   const removed = Model.permanentRows([], [], { machines: { p5: "removed" } })
-  eq(Model.validateForm(form({ name: "p5" }), removed, TEMPLATES, HOME).errors.name, undefined)
+  eq(Model.validateForm(form({ name: "p5" }), removed, TEMPLATES, HOME, STATE_DIR).errors.name, undefined)
   ok(errors({ name: "p1" }).name) // a VM that still has its line keeps its name
+})
+
+test("a :rw share is refused on the write path when nixarchy has no shares (#59, step 2)", () => {
+  const f = Object.assign(Model.emptyForm("permanent"), { name: "p1", shares: "/srv/a:/a:rw" })
+  const state = "/home/u/.local/state/nixarchy/microvm"
+  const old = { upstreamOk: true, pkgScript: "/x/nixarchy-pkg", servicesRow: true, shares: false }
+  eq(Model.machineSnippet(f, [], TEMPLATES, "/home/u", state, old), null)
+  eq(Model.submitArgvs(f, [], TEMPLATES, "/home/u", state, old), null)
+  const now = Object.assign({}, old, { shares: true })
+  ok(/readOnly = false;/.test(Model.machineSnippet(f, [], TEMPLATES, "/home/u", state, now) || ""))
+})
+
+test("the Shares field: visibility matrix and submit for a disposable create", () => {
+  const H = "/home/u", S = "/home/u/.local/state/nixarchy/microvm"
+  const keys = (f, st) => Model.visibleFields(f, st).map(x => x.key)
+  const create = { kind: "disposable", editing: false, name: "t1", template: "shell", shares: "~/src:/mnt/src", advanced: false }
+  ok(keys(create, { shares: true }).includes("shares"))
+  ok(!keys(create, { shares: false }).includes("shares"))
+  ok(!keys(Object.assign({}, create, { editing: true }), { shares: true }).includes("shares"))
+  ok(!keys({ kind: "permanent", advanced: false }, { shares: true }).includes("shares"))
+  ok(keys({ kind: "permanent", advanced: true }, {}).includes("shares"))
+  const on = { upstreamOk: true, shares: true }, off = { upstreamOk: true, shares: false }
+  eq(Model.submitArgvs(create, [], TEMPLATES, H, S, on)[0].slice(-2), ["--share", "/home/u/src:/mnt/src:ro"])
+  eq(Model.submitArgvs(create, [], TEMPLATES, H, S, off), [["nixarchy-vm", "create", "t1", "--template", "shell"]])
 })

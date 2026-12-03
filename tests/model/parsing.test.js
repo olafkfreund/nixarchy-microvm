@@ -1,4 +1,4 @@
-const { test, eq, ok, Model, LIST_TEXT, LIST_JSON, TEMPLATES_TEXT, TEMPLATES_JSON, UNITS_JSON, PATH, APPS_NIX, PENDING_JSON } = require("../harness.js")
+const { test, eq, ok, Model, LIST_TEXT, LIST_JSON, TEMPLATES_TEXT, TEMPLATES_JSON, UNITS_JSON, PATH, SNIPPET, APPS_NIX, PENDING_JSON } = require("../harness.js")
 
 test("parseVmList reads JSON only and preserves the state directory", () => {
   eq(Model.parseVmList(LIST_TEXT), [])
@@ -27,7 +27,7 @@ test("parseVmList returns [] for no VMs, garbage, and rows it cannot act on", ()
   eq(Model.parseVmList('{"name":"x"}'), [])
   eq(Model.parseVmList("  bad name        template=shell      stopped\n"), [])
   eq(Model.parseVmList(JSON.stringify([{ name: "a;b", template: "shell", running: false }])), [])
-  eq(Model.parseVmList(JSON.stringify([{ name: "ok", template: "$(id)", running: "yes" }])), [{ name: "ok", template: "?", running: false, dir: "" }])
+  eq(Model.parseVmList(JSON.stringify([{ name: "ok", template: "$(id)", running: "yes" }])), [{ name: "ok", template: "?", running: false, dir: "", shares: [], secrets: [] }])
 })
 
 test("parseTemplates reads JSON only", () => {
@@ -65,6 +65,21 @@ test("parseMachineLines tells our lines from the ones it must not touch", () => 
   ok(lines[0].line.indexOf("#@opt " + PATH + "p1") !== -1)
   eq(Model.parseMachineLines(""), [])
   eq(Model.parseMachineLines("{ pkgs, ... }:\n{\n}\n"), [])
+})
+
+test("parseMachineLines keeps mixed share modes and the SSH key", () => {
+  const read = (snippet) => Model.parseMachineLines("  " + PATH + "p1 = " + snippet + ";  #@opt " + PATH + "p1")[0]
+  const tag = 'tag = "src";'
+  const old = read(SNIPPET)
+  eq(old.fields.shares, "/home/user/src:/mnt/src")
+  const explicit = SNIPPET.replace(tag, tag + " readOnly = true;")
+  eq(read(explicit).fields.shares, old.fields.shares)
+
+  const mixed = read(explicit.replace(' } ]; modules', ' } { source = "/srv"; mountPoint = "/mnt/data"; tag = "data"; readOnly = false; } ]; modules'))
+  eq(mixed.ownership, "managed")
+  eq(mixed.fields.shares, "/home/user/src:/mnt/src /srv:/mnt/data:rw")
+  eq(mixed.fields.sshKey, old.fields.sshKey)
+  eq(read(SNIPPET.replace(tag, tag + " extra = true;")).ownership, "managed-unsupported")
 })
 
 test("parsePending takes nixarchy-pkg's answer and nothing else", () => {
@@ -172,4 +187,19 @@ test("sanitize drops the code points that reorder text (#37)", () => {
   // Kept on purpose: these mark direction and cannot reorder.
   eq(Model.sanitize("a‎b", 64), "a‎b")
   eq(Model.sanitize("a‏b", 64), "a‏b")
+})
+
+test("parseVmList keeps well-formed shares and secret names, drops the rest", () => {
+  const raw = JSON.stringify([{ name: "a", template: "shell", running: false, dir: "/d",
+    shares: [{ host: "/home/u/src", guest: "/mnt/src", mode: "ro" }, { host: "/srv", guest: "/mnt/s", mode: "rw" },
+      { host: "rel", guest: "/mnt/x", mode: "ro" }, { host: "/a", guest: "/mnt/../x", mode: "ro" },
+      { host: "/a", guest: "/mnt//x", mode: "ro" }, { host: "/a", guest: "/mnt/y", mode: "wx" }, null],
+    secrets: ["TOKEN", "_a1", "1bad", "a-b", "x y"] }])
+  const vm = Model.parseVmList(raw)[0]
+  eq(vm.shares, [{ host: "/home/u/src", guest: "/mnt/src", mode: "ro" }, { host: "/srv", guest: "/mnt/s", mode: "rw" }])
+  eq(vm.secrets, ["TOKEN", "_a1"])
+  const row = Model.disposableRows([vm])[0]
+  eq(row.shares, "/home/u/src:/mnt/src /srv:/mnt/s:rw")
+  eq(row.secrets, ["TOKEN", "_a1"])
+  eq(Model.baseRow("permanent", "p").secrets, [])
 })

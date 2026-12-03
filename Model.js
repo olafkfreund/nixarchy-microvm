@@ -20,7 +20,8 @@ var Glyph = {
   sparkle: String.fromCodePoint(0xF1B5D),
   alert: String.fromCodePoint(0xF002A),
   close: String.fromCodePoint(0xF0156),
-  keyboard: String.fromCodePoint(0xF030C)
+  keyboard: String.fromCodePoint(0xF030C),
+  secret: String.fromCodePoint(0xF0306)
 }
 
 var MAX_FIELD = 64
@@ -39,11 +40,12 @@ var SHORTCUTS = [
 
   { group: "VM", keys: "enter  e", text: "Open the console in a terminal (permanent: SSH, needs a port and a key)" },
   { group: "VM", keys: "s", text: "Start it or stop it" },
-  { group: "VM", keys: "r", text: "Restart it (permanent)" },
-  { group: "VM", keys: "l", text: "Follow its journal in a terminal (permanent)" },
+  { group: "VM", keys: "r", text: "Restart it" },
+  { group: "VM", keys: "l", text: "Follow its journal in a terminal" },
   { group: "VM", keys: "m", text: "Edit it: the template, or every field of a permanent VM" },
   { group: "VM", keys: "x", text: "Delete it (running disposable stopped first; permanent state kept)" },
   { group: "VM", keys: "y", text: "Copy its name" },
+  { group: "VM", keys: "t", text: "Its secrets: import one, or clear them (disposable)" },
 
   { group: "All VMs", keys: "c", text: "Create a new VM (opens at the name)" },
   { group: "All VMs", keys: "1-9", text: "With no VMs: create from that preset" },
@@ -71,6 +73,12 @@ var SHORTCUTS = [
   { group: "Form", keys: "j  k", text: "Move between fields; on a text field they type, so use tab" },
   { group: "Form", keys: "↓", text: "Open the picker under a template or key field" },
   { group: "Form", keys: "esc", text: "Cancel" },
+
+  { group: "Secrets", keys: "space  ← →", text: "On Source: 1Password, a file, or typed in a terminal" },
+  { group: "Secrets", keys: "tab", text: "Next field" },
+  { group: "Secrets", keys: "enter", text: "Import it" },
+  { group: "Secrets", keys: "C", text: "On Source: clear every secret of this VM" },
+  { group: "Secrets", keys: "esc", text: "Back to the list" },
 
   { group: "Log", keys: "j  k", text: "Scroll (stops following)" },
   { group: "Log", keys: "↑  ↓", text: "Scroll (stops following)" },
@@ -232,7 +240,27 @@ function parseJsonArray(raw) {
   }
 }
 
-// `nixarchy vm list --json`: [{name, template, running, dir}].
+// `nixarchy vm list --json`: [{name, template, running, dir, shares, secrets}].
+// shares: [{host, guest, mode}]; secrets: names only, never values.
+function parseShareList(list) {
+  var out = []
+  for (var i = 0; i < (list || []).length; i++) {
+    var s = list[i] || {}
+    var guest = normalizeGuestPath(s.guest)
+    if (!isPath(s.host) || String(s.host).charAt(0) !== "/" || !guest || guest !== s.guest
+        || (s.mode !== "ro" && s.mode !== "rw")) continue
+    out.push({ host: String(s.host), guest: guest, mode: s.mode })
+  }
+  return out
+}
+
+function parseSecretList(list) {
+  var out = []
+  for (var i = 0; i < (list || []).length; i++)
+    if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(String(list[i]))) out.push(String(list[i]))
+  return out
+}
+
 function parseVmList(raw) {
   var out = []
   if (!isJsonList(raw)) return out
@@ -244,7 +272,9 @@ function parseVmList(raw) {
       name: String(item.name),
       template: isTemplateName(item.template) ? String(item.template) : "?",
       running: item.running === true,
-      dir: sanitize(item.dir, 4096)
+      dir: sanitize(item.dir, 4096),
+      shares: parseShareList(item.shares),
+      secrets: parseSecretList(item.secrets)
     })
   }
   return out
@@ -361,6 +391,7 @@ function baseRow(kind, name) {
     cores: "",
     autostart: true,
     shares: "",
+    secrets: [],
     line: ""
   }
 }
@@ -371,6 +402,8 @@ function disposableRows(vms) {
     var row = baseRow("disposable", vms[i].name)
     row.template = vms[i].template
     row.runtime = vms[i].running ? "running" : "stopped"
+    row.shares = (vms[i].shares || []).map(function(s) { return s.host + ":" + s.guest + (s.mode === "rw" ? ":rw" : "") }).join(" ")
+    row.secrets = vms[i].secrets || []
     out.push(row)
   }
   return out
@@ -490,8 +523,35 @@ function subtitleText(row) {
   return join([row.kind, row.template, ownershipText(row)])
 }
 
+// "⇄ ~/src→/work, /data→/d rw": one line, home shortened, read-write marked.
+function sharesText(row, hostHome) {
+  var list = tokens(row && row.shares)
+  if (!list.length) return ""
+  var home = String(hostHome || "").replace(/\/+$/, "")
+  var out = list.map(function(token) {
+    var rw = /:rw$/.test(token)
+    var parts = (rw ? token.slice(0, -3) : token.replace(/:ro$/, "")).split(":")
+    var host = parts[0]
+    if (home && (host === home || host.indexOf(home + "/") === 0)) host = "~" + host.slice(home.length)
+    return host + "→" + parts.slice(1).join(":") + (rw ? " rw" : "")
+  })
+  return "⇄ " + out.join(", ")
+}
+
+// Review warning: the :rw tokens of a form (disposable shares only count when the form shows the field).
+function rwShares(form) {
+  return form && form.shares ? tokens(form.shares).filter(function(t) { return /:rw$/.test(t) }) : []
+}
+
+// Names only, never values.
+function secretsText(row) {
+  var names = (row && row.secrets) || []
+  return names.length ? "🔑 " + Array.prototype.join.call(names, ", ") : ""
+}
+
 var ROW_FIELDS = ["name", "kind", "template", "runtime", "ownership", "subtitle", "status",
-  "sshPort", "sshKey", "memory", "cores", "shares", "line", "autostart", "pending", "up", "failing"]
+  "sshPort", "sshKey", "memory", "cores", "shares", "line", "autostart", "pending", "up", "failing",
+  "sharesText", "secretsText"]
 
 var ROW_BOOLEANS = ["autostart", "pending", "up", "failing"]
 
@@ -511,7 +571,7 @@ function rowRecord(row) {
 }
 
 // What the list draws: every row, sorted, with its derived text.
-function rowsFor(rows) {
+function rowsFor(rows, hostHome) {
   var out = []
   var sorted = mergeRows(rows)
   for (var i = 0; i < sorted.length; i++) {
@@ -520,6 +580,8 @@ function rowsFor(rows) {
     for (var k in r) full[k] = r[k]
     full.subtitle = subtitleText(r)
     full.status = statusText(r)
+    full.sharesText = sharesText(r, hostHome)
+    full.secretsText = secretsText(r)
     full.up = r.runtime === "running"
     full.failing = r.runtime === "failed"
     out.push(full)
@@ -602,7 +664,7 @@ function reviewCommandLines(argvs, snippet) {
 function focusTarget(state) {
   var s = state || {}
   if (s.confirmOpen) return "confirm"
-  if (s.mode === "log" || s.mode === "form" || s.mode === "review") return s.mode
+  if (s.mode === "log" || s.mode === "form" || s.mode === "review" || s.mode === "secrets") return s.mode
   return "list"
 }
 
@@ -781,7 +843,7 @@ function isVmName(value, kind) {
   var text = String(value === undefined || value === null ? "" : value)
   return kind === "permanent"
     ? /^[a-z][a-z0-9-]{0,31}$/.test(text)
-    : /^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/.test(text)
+    : /^[a-zA-Z][a-zA-Z0-9_-]{0,39}$/.test(text)
 }
 
 function isTemplate(value, templates) {
@@ -836,9 +898,10 @@ function isHostPath(value) {
 // that actually use ~/.
 function expandHome(path, hostHome) {
   var text = String(path || "")
-  var host = trim(hostHome).replace(/\/+$/, "")
-  if (text.indexOf("~/") !== 0) return text
-  return isHostHome(host) ? host + text.substring(1) : null
+  if (text !== "~" && text.indexOf("~/") !== 0) return text
+  var host = trim(hostHome)
+  if (!isHostHome(host)) return null
+  return text === "~" ? host : host.replace(/\/+$/, "") + text.substring(1)
 }
 
 // The guest side of a share, normalised before it is judged: "/mnt//src/"
@@ -857,9 +920,49 @@ function normalizeGuestPath(value) {
   return "/" + out.join("/")
 }
 
-// What modules/microvm/guest.nix already mounts, and the root itself.
-function isReservedGuest(path) {
+// Keep old machine lines readable under the rules they were written with.
+function isReservedGuestLegacy(path) {
   return path === "/" || path === "/nix" || path.indexOf("/nix/") === 0 || path === "/mnt/host"
+}
+
+var RESERVED_GUEST_PATHS = ["/nix", "/mnt/host", "/mnt/.work", "/mnt/.share", "/proc", "/sys", "/dev", "/run", "/etc"]
+
+// From nixarchy data/microvm-refused-shares.nix at f5659a91.
+var REFUSED_SHARES = {
+  home: ["", ".ssh", ".gnupg", ".config/op", ".password-store"],
+  absolute: ["/run/agenix", "/etc/ssh", "/root"]
+}
+
+function normalizeSharePath(path) {
+  var normalized = String(path || "").replace(/\/{2,}/g, "/")
+  return normalized === "/" ? normalized : normalized.replace(/\/$/, "")
+}
+
+function pathsOverlap(a, b) {
+  return a === b || a === "/" || b === "/" || a.indexOf(b + "/") === 0 || b.indexOf(a + "/") === 0
+}
+
+function isReservedGuest(path) {
+  return RESERVED_GUEST_PATHS.some(function(entry) { return pathsOverlap(path, entry) })
+}
+
+function refusedShare(source, hostHome, stateDir) {
+  var path = normalizeSharePath(expandHome(source, hostHome))
+  var home = normalizeSharePath(trim(hostHome))
+  var state = normalizeSharePath(stateDir)
+  var protectedPaths = REFUSED_SHARES.absolute.slice()
+  if (state.charAt(0) === "/") protectedPaths.push(state)
+  if (home.charAt(0) === "/") {
+    for (var i = 0; i < REFUSED_SHARES.home.length; i++) {
+      var suffix = REFUSED_SHARES.home[i]
+      if (suffix) protectedPaths.push(normalizeSharePath(home + "/" + suffix))
+      else if (path === home) return "share source is your home directory"
+    }
+  }
+  for (var p = 0; p < protectedPaths.length; p++) {
+    if (pathsOverlap(path, protectedPaths[p])) return "share source overlaps " + protectedPaths[p]
+  }
+  return ""
 }
 
 var BUILTIN_TAGS = ["ro-store", "hostdir"]
@@ -869,24 +972,28 @@ function tokens(value) {
   return text ? text.split(/\s+/) : []
 }
 
-// "host:guest host2:guest2" → [{source, mountPoint}] with ~ expanded and the
-// guest path canonical, or null with the first reason in `error`.
-function parseShares(value, hostHome) {
+// Each host:guest[:ro|:rw] token expands ~ and normalises the guest path.
+function parseShares(value, hostHome, kind, stateDir) {
   var list = tokens(value)
+  if (kind === "disposable" && list.length > 4) return { error: "At most 4 shares for a disposable VM" }
   var out = []
   var guests = Object.create(null)
   for (var i = 0; i < list.length; i++) {
     var parts = list[i].split(":")
-    if (parts.length !== 2) return { error: "Each share is host:guest" }
-    if (!isHostPath(parts[0])) return { error: "Host paths are absolute or ~/…, using " + PATH_CHARS + ", with no . or .. segments" }
+    if (parts.length < 2 || parts.length > 3 || (parts.length === 3 && parts[2] !== "ro" && parts[2] !== "rw"))
+      return { error: "Each share is host:guest, optionally ending in :ro or :rw" }
+    if (parts[0] !== "~" && !isHostPath(parts[0])) return { error: "Host paths are absolute or ~/…, using " + PATH_CHARS + ", with no . or .. segments" }
     var guest = normalizeGuestPath(parts[1])
     if (!guest) return { error: "Guest paths are absolute, with no . or .. segments" }
+    if (kind === "disposable" && guest.indexOf("+") !== -1) return { error: "Disposable guest paths cannot contain +" }
     if (isReservedGuest(guest)) return { error: guest + " is already used inside the guest" }
     if (Object.prototype.hasOwnProperty.call(guests, guest)) return { error: "Two shares mount at " + guest }
     guests[guest] = true
     var source = expandHome(parts[0], hostHome)
     if (source === null) return { error: "HOME is not a plain absolute path, so ~/ cannot be expanded; write the path in full" }
-    out.push({ source: source, mountPoint: guest })
+    var refusal = refusedShare(source, hostHome, stateDir)
+    if (refusal) return { error: refusal }
+    out.push({ source: source, mountPoint: guest, readOnly: parts[2] !== "rw" })
   }
   return { shares: out }
 }
@@ -977,7 +1084,7 @@ function formFromRow(row) {
 
 // {ok, errors: {field: text}, warnings: {field: text}}. An error blocks the
 // submit; a warning is shown and allowed.
-function validateForm(form, rows, templates, hostHome) {
+function validateForm(form, rows, templates, hostHome, stateDir, features) {
   var f = form || {}
   var errors = {}
   var warnings = {}
@@ -992,7 +1099,7 @@ function validateForm(form, rows, templates, hostHome) {
     : isVmName(name, kind))) {
     errors.name = kind === "permanent"
       ? "Lower-case letters, digits and -, starting with a letter, at most 32"
-      : "Letters, digits, _ and -, starting with a letter, at most 64"
+      : "Letters, digits, _ and -, starting with a letter, at most 40"
   } else if (f.editing !== true) {
     // A machine removed but not yet applied has no line, so its name is free again.
     var existing = rowByName(rows, kind, name)
@@ -1019,14 +1126,13 @@ function validateForm(form, rows, templates, hostHome) {
     }
     if (trim(f.sshKey) && !isSshKey(f.sshKey)) errors.sshKey = "Pick a key from ~/.ssh, or paste a public key line"
     if (trim(f.sshPort) && !trim(f.sshKey)) warnings.sshKey = "The guest's dev user has no password: without a key the port reaches a daemon nobody can log into"
-    var shares = parseShares(f.shares, hostHome)
+  }
+  if (kind === "permanent" || (features && features.shares && f.editing !== true)) {
+    var shares = parseShares(f.shares, hostHome, kind, stateDir)
     if (shares.error) errors.shares = shares.error
-    else {
-      var host = trim(hostHome).replace(/\/+$/, "")
-      for (var i = 0; i < shares.shares.length; i++) {
-        if (host && shares.shares[i].source === host) warnings.shares = "Sharing your whole home directory with the guest"
-      }
-    }
+    else if (kind === "permanent" && features && features.shares !== true
+        && shares.shares.some(function(share) { return !share.readOnly }))
+      errors.shares = "this nixarchy has no read-write shares; update nixarchy"
   }
 
   var ok = true
@@ -1069,10 +1175,10 @@ function nixString(value) {
 }
 
 // The line's value, or null when validateForm says no.
-function machineSnippet(form, rows, templates, hostHome) {
+function machineSnippet(form, rows, templates, hostHome, stateDir, features) {
   var f = form || {}
-  if (f.kind !== "permanent" || !validateForm(f, rows, templates, hostHome).ok) return null
-  var shares = parseShares(f.shares, hostHome).shares
+  if (f.kind !== "permanent" || !validateForm(f, rows, templates, hostHome, stateDir, features).ok) return null
+  var shares = parseShares(f.shares, hostHome, f.kind, stateDir).shares
   var tags = shareTags(shares)
   var parts = [
     "template = " + nixString(trim(f.template)) + ";",
@@ -1083,7 +1189,9 @@ function machineSnippet(form, rows, templates, hostHome) {
   ]
   var list = []
   for (var i = 0; i < shares.length; i++) {
-    list.push("{ source = " + nixString(shares[i].source) + "; mountPoint = " + nixString(shares[i].mountPoint) + "; tag = " + nixString(tags[i]) + "; }")
+    var share = shares[i]
+    list.push("{ source = " + nixString(share.source) + "; mountPoint = " + nixString(share.mountPoint)
+      + "; tag = " + nixString(tags[i]) + ";" + (share.readOnly ? "" : " readOnly = false;") + " }")
   }
   parts.push("shares = [ " + (list.length ? list.join(" ") + " " : "") + "];")
   var key = normalizeSshKey(f.sshKey)
@@ -1101,32 +1209,30 @@ function machineSnippet(form, rows, templates, hostHome) {
 
 var SNIPPET_RE = new RegExp(
   '^\\{ template = "([a-z][a-z0-9-]{0,31})"; autostart = (true|false); memory = ([0-9]{1,7}); cores = ([0-9]{1,3}); sshPort = ([0-9]{1,5}|null); ' +
-  'shares = \\[ ((?:\\{ source = "[^"]*"; mountPoint = "[^"]*"; tag = "[^"]*"; \\} )*)\\];' +
+  'shares = \\[ ((?:\\{ source = "[^"]*"; mountPoint = "[^"]*"; tag = "[^"]*";(?: readOnly = (?:true|false);)? \\} )*)\\];' +
   '(?: modules = \\[ \\{ users\\.users\\.dev\\.openssh\\.authorizedKeys\\.keys = \\[ "([^"]*)" \\]; \\} \\];)? \\}$'
 )
 
-var SHARE_RE = /\{ source = "([^"]*)"; mountPoint = "([^"]*)"; tag = "([^"]*)"; \} /g
+var SHARE_RE = /\{ source = "([^"]*)"; mountPoint = "([^"]*)"; tag = "([^"]*)";(?: readOnly = (true|false);)? \} /g
 
 // {template, autostart, memory, cores, sshPort (number or null), sshKey,
-// shares (the form's "host:guest …" string)}, or null.
+// shares (the form's "host:guest[:rw] …" string)}, or null.
 function parseMachineSnippet(text) {
   var m = trim(text).match(SNIPPET_RE)
   if (!m) return null
   if (!isMiB(m[3]) || !isCores(m[4]) || (m[5] !== "null" && !isPort(m[5]))) return null
-  var shares = []
   var pairs = []
   SHARE_RE.lastIndex = 0
   var s
   while ((s = SHARE_RE.exec(m[6])) !== null) {
     var guest = normalizeGuestPath(s[2])
-    if (!isPath(s[1]) || s[1].charAt(0) !== "/" || !guest || guest !== s[2] || isReservedGuest(guest)) return null
+    if (!isPath(s[1]) || s[1].charAt(0) !== "/" || !guest || guest !== s[2] || isReservedGuestLegacy(guest)) return null
     // Wider than the emitter's own class on purpose: a line an earlier version
     // wrote with a "+" or an over-long tag must stay readable, so it stays
     // editable. Tags are discarded on read and re-derived on write, so this is
     // syntactic safety, not a claim the line came from this emitter.
     if (!/^[A-Za-z0-9_.+-]{1,4096}$/.test(s[3]) || BUILTIN_TAGS.indexOf(s[3]) !== -1) return null
-    shares.push({ source: s[1], mountPoint: guest })
-    pairs.push(s[1] + ":" + guest)
+    pairs.push(s[1] + ":" + guest + (s[4] === "false" ? ":rw" : ""))
   }
   var key = ""
   if (m[7] !== undefined) {
@@ -1170,8 +1276,14 @@ var FORM_FIELDS = [
   { key: "advanced", widget: "bool", label: "SSH and shares", permanent: true },
   { key: "sshPort", widget: "text", label: "SSH port on the host", hint: "Empty means console only. 1024 to 65535", permanent: true, advanced: true },
   { key: "sshKey", widget: "key", label: "SSH public key", hint: "↓ picks one from ~/.ssh; needed to log in over the port", permanent: true, advanced: true },
-  { key: "shares", widget: "text", label: "Shares", hint: "host:guest pairs, space-separated, e.g. ~/src:/mnt/src", permanent: true, advanced: true }
+  { key: "shares", widget: "text", label: "Shares", hint: "host:guest[:rw], space-separated; read-only unless :rw", sharesField: true }
 ]
+
+// What this nixarchy's help text offers beyond the baseline verdict.
+function upstreamFeatures(helpText) {
+  var text = String(helpText || "")
+  return { shares: /--share\b/.test(text), secrets: /vm secret import/.test(text) }
+}
 
 // `state` has agent/aiAssist and preset counts; optional rows need their source.
 function visibleFields(form, state) {
@@ -1181,6 +1293,12 @@ function visibleFields(form, state) {
     var field = FORM_FIELDS[i]
     if (field.create && f.editing === true) continue
     if (field.presets && !(state && (state.presets > 0 || state.presetErrors > 0))) continue
+    if (field.sharesField) {
+      // Permanent: under Advanced. Disposable: a create with the feature on.
+      if (f.kind === "permanent" ? f.advanced !== true : (f.editing === true || !(state && state.shares))) continue
+      out.push(field)
+      continue
+    }
     if (field.permanent && f.kind !== "permanent") continue
     if (field.disposable && f.kind === "permanent") continue
     if (field.advanced && f.advanced !== true) continue
@@ -1335,9 +1453,16 @@ function rmVmArgv(name) {
   return isReportedName(name) ? ["nixarchy-vm", "rm", name] : null
 }
 
-function createVmArgv(name, template, templates) {
+function createVmArgv(name, template, templates, sharesValue, hostHome, stateDir) {
   if (!isVmName(name, "disposable") || !isTemplate(template, templates)) return null
-  return ["nixarchy-vm", "create", name, "--template", template]
+  var shares = parseShares(sharesValue, hostHome, "disposable", stateDir)
+  if (shares.error) return null
+  var argv = ["nixarchy-vm", "create", name, "--template", template]
+  for (var i = 0; i < shares.shares.length; i++) {
+    var sh = shares.shares[i]
+    argv.push("--share", sh.source + ":" + sh.mountPoint + ":" + (sh.readOnly ? "ro" : "rw"))
+  }
+  return argv
 }
 
 function setTemplateArgv(name, template, templates) {
@@ -1353,8 +1478,12 @@ function unitArgv(verb, name) {
   return ["systemctl", verb, "microvm@" + name + ".service"]
 }
 
-function logsArgv(name) {
-  return isReportedName(name) ? tui("logs", ["journalctl", "-u", "microvm@" + name, "-n", "200", "-f"]) : null
+// A disposable VM is the user unit nixarchy-vm-<name>; a permanent one is microvm@<name>.
+function logsArgv(name, kind) {
+  if (!isReportedName(name)) return null
+  return tui("logs", kind === "disposable"
+    ? ["journalctl", "--user", "-u", "nixarchy-vm-" + name + ".service", "-n", "200", "-f"]
+    : ["journalctl", "-u", "microvm@" + name, "-n", "200", "-f"])
 }
 
 // The key picked in the form may not be one ssh offers by default, so the
@@ -1388,6 +1517,61 @@ function optRemoveArgv(name) {
   return isNixAttrName(name) ? ["nixarchy-opt-remove", optPath(name)] : null
 }
 
+// ---------------------------------------------------------------- secrets
+//
+// The plugin never holds a value: 1Password and file imports pass a pointer
+// that nixarchy-vm reads itself, and a typed value goes into a terminal.
+
+var SECRET_SOURCES = ["op", "agenix", "typed"]
+
+function isSecretName(value) {
+  return /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(String(value || ""))
+}
+
+function isSecretRef(source, ref) {
+  var text = String(ref || "")
+  if (source === "op") return /^op:\/\/[^\s"'\\]{1,512}$/.test(text)
+  if (source === "agenix") return text.charAt(0) === "/" && isHostPath(text)
+  return false
+}
+
+function secretImportArgv(vm, name, source, ref) {
+  if (!isReportedName(vm) || !isSecretName(name) || !isSecretRef(source, ref)) return null
+  return ["nixarchy-vm", "secret", "import", vm, name, source === "op" ? "--op" : "--agenix", String(ref)]
+}
+
+function secretStdinArgv(vm, name) {
+  if (!isReportedName(vm) || !isSecretName(name)) return null
+  return tui("secret", ["nixarchy-vm", "secret", "import", vm, name, "--stdin"])
+}
+
+function secretClearArgv(vm) {
+  return isReportedName(vm) ? ["nixarchy-vm", "secret", "clear", vm] : null
+}
+
+var SECRET_VERBS = ["importing secret", "clearing secrets"]
+
+function isSecretVerb(verb) {
+  return SECRET_VERBS.indexOf(verb) !== -1
+}
+
+// A secret verb's failure never quotes the process: its output could carry
+// what was read, so only the exit code reaches the UI.
+function secretFailure(verb, code) {
+  var what = verb === "clearing secrets" ? "clear" : "import"
+  return "secret " + what + " failed (exit " + (code === undefined || code === null ? "?" : code) +
+    "); run nixarchy vm secret " + what + " in a terminal to see why"
+}
+
+// Why the secrets mode's Enter cannot run yet, or "".
+function secretSubmitProblem(name, source, ref) {
+  if (!isSecretName(name)) return "Name: a letter or _, then letters, digits and _"
+  if (SECRET_SOURCES.indexOf(source) === -1) return "Pick a source"
+  if (source === "typed") return ""
+  if (!isSecretRef(source, ref)) return source === "op" ? "Reference: an op://vault/item/field reference" : "Reference: the absolute path of an agenix file"
+  return ""
+}
+
 function copyArgv(name) {
   return isReportedName(name) ? ["wl-copy", "--trim-newline", name] : null
 }
@@ -1395,13 +1579,13 @@ function copyArgv(name) {
 // The queued commands for a submitted form: one for a disposable VM, two for
 // a new permanent one (the service row, then its line), one for an edit.
 // Null when the form is invalid or the required upstream is unavailable.
-function submitArgvs(form, rows, templates, hostHome, state) {
+function submitArgvs(form, rows, templates, hostHome, stateDir, state) {
   var f = form || {}
   var s = state || {}
   if (!s.upstreamOk) return null
   if (f.kind === "permanent") {
     if (permanentBlocked(f, s)) return null
-    var snippet = machineSnippet(f, rows, templates, hostHome)
+    var snippet = machineSnippet(f, rows, templates, hostHome, stateDir, s)
     if (!snippet || !s.pkgScript) return null
     if (f.editing === true) {
       var replace = optReplaceArgv(s.pkgScript, trim(f.name), snippet)
@@ -1410,12 +1594,13 @@ function submitArgvs(form, rows, templates, hostHome, state) {
     var set = optSetArgv(s.pkgScript, trim(f.name), snippet)
     return set ? [serviceEnableArgv(), set] : null
   }
-  if (!validateForm(f, rows, templates, hostHome).ok) return null
+  if (!validateForm(f, rows, templates, hostHome, stateDir, s).ok) return null
   if (f.editing === true) {
     var setT = setTemplateArgv(trim(f.name), trim(f.template), templates)
     return setT ? [setT] : null
   }
-  var create = createVmArgv(trim(f.name), trim(f.template), templates)
+  // A share value the form does not show (feature off) never reaches argv.
+  var create = createVmArgv(trim(f.name), trim(f.template), templates, s.shares === true ? f.shares : "", hostHome, stateDir)
   return create ? [create] : null
 }
 
@@ -1438,8 +1623,11 @@ function actionsFor(row, state) {
   var running = row.runtime === "running"
   if (row.kind === "disposable") {
     if (running) out.push(action("console", "enter", Glyph.console, "Open the console  (enter)", false, true))
+    if (running) out.push(action("restart", "r", Glyph.restart, "Restart, with the build log here  (r)", false, free))
     if (running) out.push(action("stop", "s", Glyph.stop, "Stop  (s)", true, free))
     else out.push(action("start", "s", Glyph.play, "Start, with the build log here  (s)", false, free))
+    out.push(action("logs", "l", Glyph.logs, "Follow the journal  (l)", false, true))
+    if (s.secrets === true) out.push(action("secrets", "t", Glyph.secret, "Secrets  (t)", false, true))
     if (!running) out.push(action("edit", "m", Glyph.edit, "Change the template  (m)", false, free))
     out.push(action("remove", "x", Glyph.remove, "Delete, with its state  (x)", true, free))
   } else {
@@ -1550,9 +1738,14 @@ function continueAfter(next, event) {
     if (next.kind === "wait") return { do: "wait", next: next }
   } else if (next && next.kind === "wait") {
     var step = removeWaitStep(next, event.listOk, event.listGen, event.stopped, event.now)
+    if (step === "rm" && next.then === "stream") {
+      // isStopped counts a missing VM as stopped; a restart must not run what is gone.
+      if (event.listed === false) return { do: "fail", message: next.name + " disappeared; it was not restarted", next: null }
+      return { do: "stream", name: next.name, next: { kind: "last", name: next.name } }
+    }
     if (step === "rm") return { do: "rm", name: next.name, next: { kind: "last", name: next.name } }
     if (step === "resend") return { do: "stop", name: next.name, next: Object.assign({}, next, { resent: true, resending: true }) }
-    if (step === "timeout") return { do: "fail", message: next.name + " did not stop within 90 s; nothing was deleted", next: null }
+    if (step === "timeout") return { do: "fail", message: waitTimeoutMessage(next), next: null }
     return { do: "wait", next: next }
   }
   return { do: "fail", message: "invalid continuation step", next: null }
@@ -1562,9 +1755,22 @@ function continueAfter(next, event) {
 // certain that nothing was deleted (#49).
 function abandonMessage(next, pendingVerb) {
   var n = next || {}
-  if (n.kind === "wait") return "gave up waiting for " + n.name + "; nothing was deleted"
+  if (n.kind === "wait") return "gave up waiting for " + n.name + (n.then === "stream" ? "; it was not restarted" : "; nothing was deleted")
   if (n.kind === "last" && pendingVerb === "deleting") return "gave up deleting " + n.name + "; it may be partly deleted"
   return "giving up on " + (pendingVerb || "it") + " — asking it to stop"
+}
+
+// The 90 s limit on a wait, worded for what the wait was for.
+function waitTimeoutMessage(next) {
+  var n = next || {}
+  return n.name + " did not stop within 90 s; " + (n.then === "stream" ? "it was not restarted" : "nothing was deleted")
+}
+
+// Whether the list names the VM at all.
+function isListed(vms, name) {
+  var list = vms || []
+  for (var i = 0; i < list.length; i++) if (list[i] && list[i].name === name) return true
+  return false
 }
 
 // Whether a list says the VM is down: absent counts as stopped (#49).
@@ -1940,7 +2146,8 @@ function applyAgentReply(reply, form) {
       var bad = false
       for (var i = 0; i < v.length; i++) {
         var s = v[i]
-        if (!s || typeof s.source !== "string" || typeof s.mountPoint !== "string") { bad = true; break }
+        if (!s || typeof s.source !== "string" || typeof s.mountPoint !== "string"
+            || /[:\s]/.test(s.source) || /[:\s]/.test(s.mountPoint)) { bad = true; break }
         pairs.push(sanitize(s.source, 4096) + ":" + sanitize(s.mountPoint, 4096))
       }
       if (bad) rejected.push(key)

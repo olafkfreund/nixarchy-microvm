@@ -4,6 +4,8 @@ const path = require("path")
 const cp = require("child_process")
 const { test, eq, ok, Model, TEMPLATES } = require("../harness.js")
 
+const HOME = "/home/u"
+const STATE_DIR = HOME + "/.local/state/nixarchy/microvm"
 const record = (file, body) => "\x1e" + file + "\x1f" + body
 const parsed = text => Model.parsePreset(JSON.stringify(text))
 
@@ -106,10 +108,10 @@ test("presetForm starts blank, ignores name and leaves validation to validateFor
     ["permanent", "", "", "a", true, "", true])
   eq(Model.presetForm(b).memory, "1024")
   const valid = Object.assign({}, one, { name: "new-box" })
-  eq(Model.validateForm(valid, [], TEMPLATES, "/home/u").errors, {})
+  eq(Model.validateForm(valid, [], TEMPLATES, HOME, STATE_DIR).errors, {})
   const bad = { label: "bad", reply: { template: "missing" } }
   eq(parsed(bad.reply).error, "")
-  ok(Model.validateForm(Object.assign(Model.presetForm(bad), { name: "new-box" }), [], TEMPLATES, "/home/u").errors.template)
+  ok(Model.validateForm(Object.assign(Model.presetForm(bad), { name: "new-box" }), [], TEMPLATES, HOME, STATE_DIR).errors.template)
   ok(Model.presetForm({ label: "shares", reply: { kind: "permanent", shares: [{ source: "/a", mountPoint: "/b" }] } }).advanced)
 })
 

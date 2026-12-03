@@ -156,6 +156,8 @@ Singleton {
     schemaLoaded: root.schemaText !== "",
     serviceQueued: root.pending.service === true,
     pendingSync: root.pendingSync,
+    shares: Model.upstreamFeatures(root.helpText).shares,
+    secrets: Model.upstreamFeatures(root.helpText).secrets,
     servicesRow: root.serviceHeals ? true : root.servicesRow
   })
 
@@ -186,7 +188,7 @@ Singleton {
   property string appsText: ""
 
   readonly property var allRows: Model.rowsFor(
-    Model.disposableRows(root.vms).concat(Model.permanentRows(root.units, root.machines, root.pending)))
+    Model.disposableRows(root.vms).concat(Model.permanentRows(root.units, root.machines, root.pending)), root.home)
   readonly property var rows: root.showStopped ? root.allRows : root.allRows.filter(function(r) { return r.runtime === "running" })
   readonly property var counts: Model.counts(root.allRows)
 
@@ -372,14 +374,23 @@ Singleton {
   }
 
   function restart(row) {
-    return allowed(row, "restart") && run([Model.unitArgv("restart", row.name)], "restarting", row.key)
+    if (!allowed(row, "restart")) return false
+    if (row.kind === "permanent") return run([Model.unitArgv("restart", row.name)], "restarting", row.key)
+    // Stop, wait for the list to say stopped, then run with the build log: one hold throughout.
+    if (!run([Model.stopVmArgv(row.name)], "restarting", row.key,
+        { kind: "wait", then: "stream", name: row.name, since: Date.now(), resent: false })) return false
+    root.streamTitle = "restart " + row.name
+    root.log = ["$ nixarchy-vm stop " + row.name]
+    root.pendingLines = []
+    root.streamExit = -1
+    return true
   }
 
   function remove(row) {
     if (!allowed(row, "remove")) return false
     if (row.kind === "disposable" && row.runtime === "running")
       return run([Model.stopVmArgv(row.name)], "deleting", row.key,
-        { kind: "wait", name: row.name, since: Date.now(), resent: false })
+        { kind: "wait", then: "rm", name: row.name, since: Date.now(), resent: false })
     var argv = row.kind === "permanent" ? Model.optRemoveArgv(row.name) : Model.rmVmArgv(row.name)
     return run([argv], "deleting", row.key)
   }
@@ -390,7 +401,7 @@ Singleton {
 
   function submit(form, owner) {
     if (!root.featureState.upstreamOk) { root.lastError = root.upstreamError || "checking nixarchy…"; return false }
-    var argvs = Model.submitArgvs(form, root.allRows, root.templates, root.home, root.featureState)
+    var argvs = Model.submitArgvs(form, root.allRows, root.templates, root.home, root.vmStateDir, root.featureState)
     if (!argvs) { root.lastError = Model.permanentBlocked(form, root.featureState) || "Nothing was written: the form or a needed feature is missing"; return false }
     var key = Model.rowKey(form.kind, form.name)
     var name = Model.startAfterCreate(form)
@@ -438,7 +449,7 @@ Singleton {
   function advance(decision) {
     if (root.next === null) return
     var step = decision
-    if (step.do === "stream") root.beginStream(Model.runDetachArgv(step.name), "run " + step.name, true)
+    if (step.do === "stream") { deadlineTimer.stop(); waitTimer.stop(); root.beginStream(Model.runDetachArgv(step.name), "run " + step.name, true) }
     else if (step.do === "rm") { deadlineTimer.stop(); waitTimer.stop(); root.launch(actionProcess, Model.rmVmArgv(step.name)) }
     else if (step.do === "stop") root.launch(actionProcess, Model.stopVmArgv(step.name))
     else if (step.do === "wait") waitTimer.restart()
@@ -451,7 +462,7 @@ Singleton {
     if (!root.next || root.next.kind !== "wait" || actionProcess.running) return
     root.advance(Model.continueAfter(root.next, {
       type: "tick", listOk: root.lastListOk, listGen: root.listReadGen,
-      stopped: Model.isStopped(root.vms, root.next.name), now: Date.now()
+      stopped: Model.isStopped(root.vms, root.next.name), listed: Model.isListed(root.vms, root.next.name), now: Date.now()
     }))
   }
 
@@ -505,9 +516,9 @@ Singleton {
     interval: 90000
     onTriggered: {
       if (!root.next || root.next.kind !== "wait") return
-      var name = root.next.name
+      var waiting = root.next
       root.abandon()
-      root.lastError = name + " did not stop within 90 s; nothing was deleted"
+      root.lastError = Model.waitTimeoutMessage(waiting)
     }
   }
 
@@ -558,13 +569,24 @@ Singleton {
     return true
   }
 
+  // Secrets: a pointer or nothing goes through here, never a value.
+  function importSecret(row, name, source, ref) {
+    if (!allowed(row, "secrets")) return false
+    if (source === "typed") return detach(Model.secretStdinArgv(row.name, name))
+    return run([Model.secretImportArgv(row.name, name, source, ref)], "importing secret", row.key)
+  }
+
+  function clearSecrets(row) {
+    return allowed(row, "secrets") && run([Model.secretClearArgv(row.name)], "clearing secrets", row.key)
+  }
+
   function console_(row) {
     if (!Model.actionFor(row, root.featureState, "console")) return false
     return detach(row.kind === "permanent" ? Model.sshArgv(row.sshPort, row.sshKey, root.sshKeys, root.home) : Model.consoleArgv(row.name))
   }
 
   function logs(row) {
-    return !!Model.actionFor(row, root.featureState, "logs") && detach(Model.logsArgv(row.name))
+    return !!Model.actionFor(row, root.featureState, "logs") && detach(Model.logsArgv(row.name, row.kind))
   }
 
   function apply() {
@@ -919,7 +941,7 @@ Singleton {
       if (decision.do === "fail" || decision.do === "done") { waitTimer.stop(); deadlineTimer.stop() }
       if (root.queue.length === 0 || failed) root.clearBusyNotice()
       if (failed && !root.abandoning && decision.do !== "wait") {
-        var why = Model.processFailure({
+        var why = Model.isSecretVerb(root.pendingVerb) ? Model.secretFailure(root.pendingVerb, code) : Model.processFailure({
           verb: root.pendingVerb, key: Model.pendingName(root.pendingKey),
           command: root.pendingCommand, code: code,
           stdout: actionOut.text, stderr: actionErr.text, refused: refused

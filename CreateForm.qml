@@ -74,7 +74,7 @@ FocusScope {
     if (at !== root.fieldIndex) { root.fieldIndex = at; Qt.callLater(root.focusCurrent) }
   }
   readonly property var current: fieldIndex >= 0 && fieldIndex < fields.length ? fields[fieldIndex] : null
-  readonly property var check: Model.validateForm(form, rows, templates, hostHome)
+  readonly property var check: Model.validateForm(form, rows, templates, hostHome, MicrovmState.vmStateDir, features)
   // A new permanent VM on a services.nix without the microvm row (#6).
   readonly property string blocked: Model.permanentBlocked(form, features)
   readonly property var templateChoices: Model.templatesMatching(templates, form.template).slice(0, 6)

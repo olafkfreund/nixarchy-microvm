@@ -5,6 +5,7 @@ const { test, eq, ok, Model, TEMPLATES, LIST_JSON } = require("../harness.js")
 const SCHEMA_TEXT = fs.readFileSync(path.join(__dirname, "..", "..", "schema.json"), "utf8")
 const SCHEMA = JSON.parse(SCHEMA_TEXT)
 const HOME = "/home/user"
+const STATE_DIR = HOME + "/.local/state/nixarchy/microvm"
 const rows = Model.disposableRows(Model.parseVmList(LIST_JSON))
 const reply = { kind: "permanent", name: "py-box", template: "python", memory: 4096, cores: 2, sshPort: 2222, autostart: true,
   shares: [{ source: "~/src", mountPoint: "/mnt/src" }], reasoning: "You asked for SSH, so permanent; python for the toolchain." }
@@ -83,13 +84,13 @@ test("fill → validate → snippet equals a typed form; hostile values only rea
   const filled = Model.applyAgentReply(reply, Model.emptyForm("disposable")).form
   const typed = Object.assign(Model.emptyForm("permanent"), { name: "py-box", template: "python", memory: "4096", cores: "2", sshPort: "2222", shares: "~/src:/mnt/src", advanced: true })
   eq(filled, typed)
-  eq(Model.validateForm(filled, rows, TEMPLATES, HOME).errors, {})
-  eq(Model.machineSnippet(filled, rows, TEMPLATES, HOME), Model.machineSnippet(typed, rows, TEMPLATES, HOME))
+  eq(Model.validateForm(filled, rows, TEMPLATES, HOME, STATE_DIR).errors, {})
+  eq(Model.machineSnippet(filled, rows, TEMPLATES, HOME, STATE_DIR), Model.machineSnippet(typed, rows, TEMPLATES, HOME, STATE_DIR))
   const hostile = Model.applyAgentReply({ kind: "permanent", name: "x; rm -rf /", template: "$(id)", shares: [{ source: "/etc", mountPoint: "/nix/store" }], reasoning: "x" }, Model.emptyForm()).form
-  const check = Model.validateForm(hostile, rows, TEMPLATES, HOME)
+  const check = Model.validateForm(hostile, rows, TEMPLATES, HOME, STATE_DIR)
   ok(check.errors.name && check.errors.template && check.errors.shares)
-  eq(Model.machineSnippet(hostile, rows, TEMPLATES, HOME), null)
-  eq(Model.submitArgvs(hostile, rows, TEMPLATES, HOME, { upstreamOk: true, pkgScript: "/x" }), null)
+  eq(Model.machineSnippet(hostile, rows, TEMPLATES, HOME, STATE_DIR), null)
+  eq(Model.submitArgvs(hostile, rows, TEMPLATES, HOME, STATE_DIR, { upstreamOk: true, pkgScript: "/x" }), null)
 })
 
 // The envelope claude -p --output-format json printed on razer, 2026-09-21,
