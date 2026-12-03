@@ -219,6 +219,23 @@ and clears the readings.
    its template. `x` deletes it and its state directory, after asking (if it is
    running, `x` stops it first and then deletes it).
 
+### Restart and logs
+
+`r` on a disposable VM stops it, waits for it to be gone, and runs it again,
+streaming the build into the panel; `l` follows its log in a terminal. Both
+work the same as on a permanent VM.
+
+### Secrets
+
+1. Select a disposable VM and press `t`.
+2. Press Space or `←` `→` on **Source** to pick 1Password, a file, or typed in
+   a terminal, fill the name and the reference (an `op://` pointer or a file
+   path), and press Enter.
+3. For 1Password and a file, `nixarchy-vm` reads the value itself; for typed, a
+   terminal opens and you type it there. The plugin never sees the value. The
+   row then shows `🔑 NAME` (names only).
+4. `C` on **Source** clears every secret of that VM.
+
 ### From a preset
 
 Presets are JSON files in `~/.config/nixarchy/microvm/presets/`; the
@@ -254,7 +271,14 @@ closed plugin (the `create` payload) shows them from the next open.
      - **SSH public key**: press ↓ to pick one of your `~/.ssh/*.pub`. The
        guest's `dev` user has no password, so a port without a key reaches a
        daemon nobody can log into; the form warns.
-     - **Shares**: `host:guest` pairs, space-separated, such as `~/src:/mnt/src`.
+     - **Shares**: `host:guest[:rw]` entries, space-separated, such as
+       `~/src:/mnt/src`. Shares are read-only with an overlay unless you add
+       `:rw`, which lets the guest change those host files (the review warns).
+       Some paths are refused: your home directory, `~/.ssh`, `~/.gnupg`,
+       `~/.config/op`, `~/.password-store`, `/run/agenix`, `/etc/ssh`, `/root`
+       on the host, and `/nix`, `/mnt/host`, `/proc`, `/sys`, `/dev`, `/run`
+       and `/etc` in the guest. A disposable VM takes up to four, set when you
+       create it.
        The guest path must be absolute and cannot be `/`, `/nix` or `/mnt/host`,
        which the guest already uses, and two shares on the same VM cannot use the
        same guest path ("Two shares mount at <path>"). Neither side may contain
@@ -276,6 +300,12 @@ closed plugin (the `create` payload) shows them from the next open.
 To add NixOS modules beyond the SSH key, edit the line in `apps.nix` by hand.
 The plugin then shows the VM as *apps.nix, edited by hand* and stops
 rewriting it; it can still be started, stopped and watched.
+
+### Upgrading shares
+
+Permanent shares written before nixarchy#2025 are now read-only. To get write
+access back, press `m` on the VM and add `:rw` to the share; the review shows
+`readOnly = false;` and the warning.
 
 ### Edit
 

@@ -47,7 +47,8 @@ The walkthrough, from install to troubleshooting, is
   now** switch (on by default, so Enter creates it and streams its build into
   the panel). Permanent: the template, autostart, memory and cores, with an
   **SSH and shares** switch for the SSH port, an SSH key picked from `~/.ssh`,
-  and shares (it opens on its own whenever one is set or has an error). Bad
+  and shares, `host:guest[:rw]` and read-only unless `:rw` (disposable VMs
+  take them too, up to four; the field opens on its own whenever one is set or has an error). Bad
   input is flagged inline before anything runs, and a permanent VM shows you
   its exact line before it is written, then offers to apply it.
 - **Requires a current nixarchy.** It checks `nixarchy vm` (`run --detach`,
@@ -87,11 +88,12 @@ was, on whichever row moves up into the slot.
 | `k` `↑` | From the first row, step back up into the filter |
 | `enter` `e` | Open the console in a terminal (permanent: SSH, needs a port and a key, not while a change waits for apply) |
 | `s` | Start it or stop it |
-| `r` | Restart it (permanent) |
-| `l` | Follow its journal in a terminal (permanent) |
+| `r` | Restart it (disposable: stop, wait, then run it again) |
+| `l` | Follow its journal in a terminal (disposable: its log) |
 | `m` | Edit it: the template, or every field of a permanent VM |
 | `x` | Delete it (stops a running disposable VM first; a permanent VM's state directory is kept) |
 | `y` | Copy its name |
+| `t` | Its secrets: import one, or clear them (disposable) |
 | `c` | Create a new VM (opens at the name) |
 | `1`-`9` | With no VMs: create from that preset |
 | `i` | Describe a VM to the default agent (opens at the description) |
@@ -128,6 +130,16 @@ terminal, and Ctrl-] leaves it running.
 | `j` `k` `↑` `↓` | In the review: scroll the line |
 | `enter` on Describe | Ask the agent; `esc` cancels the call |
 | `esc` | Cancel |
+
+### Secrets
+
+| Key | Does |
+| --- | --- |
+| `space` `←` `→` | On Source: 1Password, a file, or typed in a terminal |
+| `tab` | Next field |
+| `enter` | Import it |
+| `C` | On Source: clear every secret of this VM |
+| `esc` | Back to the list |
 
 ### The log
 
@@ -275,6 +287,20 @@ The menu has the same `status` hook:
   character set with no `"`, `\` or `${`, an SSH key kept to its type and
   base64 blob, unique share tags that never collide with the guest's own. The
   grammar is fixed, and the plugin reads back only what it writes.
+- **Shares are read-only by default.** The guest sees a share through an
+  overlay, so writes stay in the guest. `:rw` mounts the host directory
+  writable: the guest can then change those files, and the review says so in
+  the urgent colour. Only your own typing adds `:rw`; an agent reply or a preset
+  cannot. The plugin refuses, for the host side, your home directory itself,
+  `~/.ssh`, `~/.gnupg`, `~/.config/op`, `~/.password-store`, `/run/agenix`,
+  `/etc/ssh`, `/root` and the VM state directory (and anything inside or
+  containing them), and for the guest side `/nix`, `/mnt/host`, `/proc`, `/sys`,
+  `/dev`, `/run` and `/etc`. The list is nixarchy's own, pinned by a test.
+- **Secrets never pass through the plugin.** `t` runs `nixarchy-vm secret import`
+  with a 1Password `op://` reference or a file path that nixarchy-vm reads
+  itself, or opens a terminal where you type the value. The plugin
+  sees names only (the list shows `🔑 GH_TOKEN`), never a value, and logs and
+  errors carry none.
 - **Declarative stays declarative.** The plugin never writes a unit file,
   `/var/lib/microvms` or your flake. It writes one line through nixarchy.pkg's
   writers, and applying is `nixarchy-apply` in a terminal you watch. It says

@@ -217,6 +217,13 @@ is the check that keeps this paragraph honest.
   `AGENT_FIELDS` may not name different fields *(checked: schema-fields)*.
   Nothing in a reply is executed, and the call itself runs `claude` with
   `--restricted --strict-mcp-config --tools ""`.
+- **A secret value never enters the plugin.** *(by hand)* `t` passes a pointer to
+  `nixarchy-vm secret import` (or opens a terminal for a typed value); the plugin handles names only,
+  and no value reaches an argv, a log, an error or a record. Never read a
+  decrypted secret while testing.
+- **`REFUSED_SHARES` is pinned to `tests/fixtures/microvm-refused-shares.nix`.**
+  *(by hand)* `tests/model/shares.test.js` compares the two, so a change to
+  upstream's list is a fixture change plus a `Model.js` change in one commit.
 - **Presets are data for `applyAgentReply` and nothing else.** *(by hand)* The
   folder is read only by `Model.presetsArgv`, bounded (`timeout 2`, 16 KiB a
   file, 32 examined, 9 kept), on the first open and on `u`, never on a timer.
