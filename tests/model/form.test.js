@@ -169,6 +169,15 @@ test("shares cannot repeat a normalized guest path within one machine", () => {
   eq(errors({ shares: "/a:/mnt/src" }), {}) // p1 uses this path in a different VM
 })
 
+test("permanent read-write shares require upstream support when features are given", () => {
+  const check = (shares, features) => Model.validateForm(form({ shares }), rows, TEMPLATES, HOME, STATE_DIR, features).errors
+  const unsupported = { shares: "this nixarchy has no read-write shares; update nixarchy" }
+  eq(check("/a:/mnt/a:rw", { shares: false }), unsupported)
+  eq(check("/a:/mnt/a:rw", {}), unsupported)
+  eq(check("/a:/mnt/a:rw", { shares: true }), {})
+  eq(check("/a:/mnt/a:ro", { shares: false }), {})
+})
+
 test("share tags are the guest basename, unique, and never a built-in", () => {
   const tags = (list) => Model.shareTags(list.map(p => ({ source: "/h", mountPoint: p })))
   eq(tags(["/mnt/src", "/data/src", "/x/hostdir", "/y/ro-store", "/src"]), ["src", "src-2", "hostdir-2", "ro-store-2", "src-3"])
@@ -180,6 +189,7 @@ test("machineSnippet writes every field, defaults included, from validated value
   eq(snippet({}), '{ template = "shell"; autostart = true; memory = 1024; cores = 1; sshPort = null; shares = [ ]; }')
   eq(snippet({ autostart: false, shares: "/a:/mnt/a /b:/mnt/a" }), null)
   eq(snippet({ autostart: false, shares: "/a:/mnt/a /b:/data/a" }), '{ template = "shell"; autostart = false; memory = 1024; cores = 1; sshPort = null; shares = [ { source = "/a"; mountPoint = "/mnt/a"; tag = "a"; } { source = "/b"; mountPoint = "/data/a"; tag = "a-2"; } ]; }')
+  eq(snippet({ shares: "~/src:/mnt/src:rw", template: "python", memory: "4096", cores: "2", sshPort: "2223", sshKey: KEY }), SNIPPET.replace("sshPort = 2222", "sshPort = 2223").replace('tag = "src";', 'tag = "src"; readOnly = false;'))
   eq(snippet({ name: "$(id)" }), null)
   eq(snippet({ shares: "/a:/nix" }), null)
   eq(Model.machineSnippet(form({}, "disposable"), rows, TEMPLATES, HOME, STATE_DIR), null)
@@ -199,6 +209,7 @@ test("parse(emit(f)) equals f's normalised fields, across the field space (#22)"
     "",
     "/srv:/mnt/srv",
     "/a:/mnt/a /b:/mnt/b /c:/mnt/c",
+    "/a:/mnt/a:ro /b:/mnt/b:rw /c:/mnt/c",
     "~/src:/mnt/src",
     "~/c++:/mnt/c++",
     "/a:/mnt/" + "x".repeat(65),
@@ -223,9 +234,9 @@ test("parse(emit(f)) equals f's normalised fields, across the field space (#22)"
               eq(back.sshPort, sshPort === "" ? null : parseInt(sshPort, 10))
               eq(back.sshKey, Model.normalizeSshKey(sshKey))
               // shares come back as the source:mountPoint pairs parseShares
-              // produced: ~ expanded, the guest path canonical, tags gone.
+              // produced: ~ expanded, the guest path canonical, :rw retained.
               const want = Model.parseShares(shares, HOME, f.kind, STATE_DIR).shares
-                .map(sh => sh.source + ":" + sh.mountPoint).join(" ")
+                .map(sh => sh.source + ":" + sh.mountPoint + (sh.readOnly ? "" : ":rw")).join(" ")
               eq(back.shares, want)
               checked++
             }
@@ -348,4 +359,14 @@ test("a permanent VM removed but not yet applied frees its name for a new one (r
   const removed = Model.permanentRows([], [], { machines: { p5: "removed" } })
   eq(Model.validateForm(form({ name: "p5" }), removed, TEMPLATES, HOME, STATE_DIR).errors.name, undefined)
   ok(errors({ name: "p1" }).name) // a VM that still has its line keeps its name
+})
+
+test("a :rw share is refused on the write path when nixarchy has no shares (#59, step 2)", () => {
+  const f = Object.assign(Model.emptyForm("permanent"), { name: "p1", shares: "/srv/a:/a:rw" })
+  const state = "/home/u/.local/state/nixarchy/microvm"
+  const old = { upstreamOk: true, pkgScript: "/x/nixarchy-pkg", servicesRow: true, shares: false }
+  eq(Model.machineSnippet(f, [], TEMPLATES, "/home/u", state, old), null)
+  eq(Model.submitArgvs(f, [], TEMPLATES, "/home/u", state, old), null)
+  const now = Object.assign({}, old, { shares: true })
+  ok(/readOnly = false;/.test(Model.machineSnippet(f, [], TEMPLATES, "/home/u", state, now) || ""))
 })

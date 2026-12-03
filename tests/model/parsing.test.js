@@ -1,4 +1,4 @@
-const { test, eq, ok, Model, LIST_TEXT, LIST_JSON, TEMPLATES_TEXT, TEMPLATES_JSON, UNITS_JSON, PATH, APPS_NIX, PENDING_JSON } = require("../harness.js")
+const { test, eq, ok, Model, LIST_TEXT, LIST_JSON, TEMPLATES_TEXT, TEMPLATES_JSON, UNITS_JSON, PATH, SNIPPET, APPS_NIX, PENDING_JSON } = require("../harness.js")
 
 test("parseVmList reads JSON only and preserves the state directory", () => {
   eq(Model.parseVmList(LIST_TEXT), [])
@@ -65,6 +65,21 @@ test("parseMachineLines tells our lines from the ones it must not touch", () => 
   ok(lines[0].line.indexOf("#@opt " + PATH + "p1") !== -1)
   eq(Model.parseMachineLines(""), [])
   eq(Model.parseMachineLines("{ pkgs, ... }:\n{\n}\n"), [])
+})
+
+test("parseMachineLines keeps mixed share modes and the SSH key", () => {
+  const read = (snippet) => Model.parseMachineLines("  " + PATH + "p1 = " + snippet + ";  #@opt " + PATH + "p1")[0]
+  const tag = 'tag = "src";'
+  const old = read(SNIPPET)
+  eq(old.fields.shares, "/home/user/src:/mnt/src")
+  const explicit = SNIPPET.replace(tag, tag + " readOnly = true;")
+  eq(read(explicit).fields.shares, old.fields.shares)
+
+  const mixed = read(explicit.replace(' } ]; modules', ' } { source = "/srv"; mountPoint = "/mnt/data"; tag = "data"; readOnly = false; } ]; modules'))
+  eq(mixed.ownership, "managed")
+  eq(mixed.fields.shares, "/home/user/src:/mnt/src /srv:/mnt/data:rw")
+  eq(mixed.fields.sshKey, old.fields.sshKey)
+  eq(read(SNIPPET.replace(tag, tag + " extra = true;")).ownership, "managed-unsupported")
 })
 
 test("parsePending takes nixarchy-pkg's answer and nothing else", () => {

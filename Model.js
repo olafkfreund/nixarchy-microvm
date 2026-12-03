@@ -1068,6 +1068,9 @@ function validateForm(form, rows, templates, hostHome, stateDir, features) {
   if (kind === "permanent" || (features && features.shares && f.editing !== true)) {
     var shares = parseShares(f.shares, hostHome, kind, stateDir)
     if (shares.error) errors.shares = shares.error
+    else if (kind === "permanent" && features && features.shares !== true
+        && shares.shares.some(function(share) { return !share.readOnly }))
+      errors.shares = "this nixarchy has no read-write shares; update nixarchy"
   }
 
   var ok = true
@@ -1110,9 +1113,9 @@ function nixString(value) {
 }
 
 // The line's value, or null when validateForm says no.
-function machineSnippet(form, rows, templates, hostHome, stateDir) {
+function machineSnippet(form, rows, templates, hostHome, stateDir, features) {
   var f = form || {}
-  if (f.kind !== "permanent" || !validateForm(f, rows, templates, hostHome, stateDir).ok) return null
+  if (f.kind !== "permanent" || !validateForm(f, rows, templates, hostHome, stateDir, features).ok) return null
   var shares = parseShares(f.shares, hostHome, f.kind, stateDir).shares
   var tags = shareTags(shares)
   var parts = [
@@ -1124,7 +1127,9 @@ function machineSnippet(form, rows, templates, hostHome, stateDir) {
   ]
   var list = []
   for (var i = 0; i < shares.length; i++) {
-    list.push("{ source = " + nixString(shares[i].source) + "; mountPoint = " + nixString(shares[i].mountPoint) + "; tag = " + nixString(tags[i]) + "; }")
+    var share = shares[i]
+    list.push("{ source = " + nixString(share.source) + "; mountPoint = " + nixString(share.mountPoint)
+      + "; tag = " + nixString(tags[i]) + ";" + (share.readOnly ? "" : " readOnly = false;") + " }")
   }
   parts.push("shares = [ " + (list.length ? list.join(" ") + " " : "") + "];")
   var key = normalizeSshKey(f.sshKey)
@@ -1142,19 +1147,18 @@ function machineSnippet(form, rows, templates, hostHome, stateDir) {
 
 var SNIPPET_RE = new RegExp(
   '^\\{ template = "([a-z][a-z0-9-]{0,31})"; autostart = (true|false); memory = ([0-9]{1,7}); cores = ([0-9]{1,3}); sshPort = ([0-9]{1,5}|null); ' +
-  'shares = \\[ ((?:\\{ source = "[^"]*"; mountPoint = "[^"]*"; tag = "[^"]*"; \\} )*)\\];' +
+  'shares = \\[ ((?:\\{ source = "[^"]*"; mountPoint = "[^"]*"; tag = "[^"]*";(?: readOnly = (?:true|false);)? \\} )*)\\];' +
   '(?: modules = \\[ \\{ users\\.users\\.dev\\.openssh\\.authorizedKeys\\.keys = \\[ "([^"]*)" \\]; \\} \\];)? \\}$'
 )
 
-var SHARE_RE = /\{ source = "([^"]*)"; mountPoint = "([^"]*)"; tag = "([^"]*)"; \} /g
+var SHARE_RE = /\{ source = "([^"]*)"; mountPoint = "([^"]*)"; tag = "([^"]*)";(?: readOnly = (true|false);)? \} /g
 
 // {template, autostart, memory, cores, sshPort (number or null), sshKey,
-// shares (the form's "host:guest …" string)}, or null.
+// shares (the form's "host:guest[:rw] …" string)}, or null.
 function parseMachineSnippet(text) {
   var m = trim(text).match(SNIPPET_RE)
   if (!m) return null
   if (!isMiB(m[3]) || !isCores(m[4]) || (m[5] !== "null" && !isPort(m[5]))) return null
-  var shares = []
   var pairs = []
   SHARE_RE.lastIndex = 0
   var s
@@ -1166,8 +1170,7 @@ function parseMachineSnippet(text) {
     // editable. Tags are discarded on read and re-derived on write, so this is
     // syntactic safety, not a claim the line came from this emitter.
     if (!/^[A-Za-z0-9_.+-]{1,4096}$/.test(s[3]) || BUILTIN_TAGS.indexOf(s[3]) !== -1) return null
-    shares.push({ source: s[1], mountPoint: guest })
-    pairs.push(s[1] + ":" + guest)
+    pairs.push(s[1] + ":" + guest + (s[4] === "false" ? ":rw" : ""))
   }
   var key = ""
   if (m[7] !== undefined) {
@@ -1442,7 +1445,7 @@ function submitArgvs(form, rows, templates, hostHome, stateDir, state) {
   if (!s.upstreamOk) return null
   if (f.kind === "permanent") {
     if (permanentBlocked(f, s)) return null
-    var snippet = machineSnippet(f, rows, templates, hostHome, stateDir)
+    var snippet = machineSnippet(f, rows, templates, hostHome, stateDir, s)
     if (!snippet || !s.pkgScript) return null
     if (f.editing === true) {
       var replace = optReplaceArgv(s.pkgScript, trim(f.name), snippet)
