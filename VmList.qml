@@ -41,7 +41,7 @@ Item {
   // Model.cardsNaturalHeight, so nothing scrolls inside the body.
   readonly property int lineHeight: Math.ceil(fontSize.caption * 1.5)
   readonly property int cpuSlotHeight: Style.space(28)
-  readonly property int cardHeight: Math.ceil(fontSize.body * 1.6) + 4 * lineHeight + cpuSlotHeight + 2 * Style.spacing.xl
+  readonly property int cardHeight: Math.ceil(fontSize.body * 1.6) + 5 * lineHeight + cpuSlotHeight + 2 * Style.spacing.xl
   readonly property int cellHeight: cardHeight + Style.spacing.md
   readonly property int columns: Model.cardColumns(width, Style.space(large ? 360 : 260))
 
@@ -307,6 +307,17 @@ Item {
       Text {
         width: parent.width
         height: root.lineHeight
+        text: Model.join([card.row.sharesText, card.row.secretsText], "  ")
+        textFormat: Text.PlainText
+        color: root.dim
+        font.family: root.fontFamily
+        font.pixelSize: root.fontSize.caption
+        elide: Text.ElideRight
+      }
+
+      Text {
+        width: parent.width
+        height: root.lineHeight
         text: card.info.configText
         textFormat: Text.PlainText
         color: root.dim
@@ -480,6 +491,17 @@ Item {
         Text {
           width: parent.width
           text: Model.join([rowSurface.row.template, Model.ownershipText(rowSurface.row)], " · ")
+          textFormat: Text.PlainText
+          visible: text !== ""
+          color: root.dim
+          font.family: root.fontFamily
+          font.pixelSize: root.fontSize.caption
+          elide: Text.ElideRight
+        }
+
+        Text {
+          width: parent.width
+          text: Model.join([rowSurface.row.sharesText, rowSurface.row.secretsText], "  ")
           textFormat: Text.PlainText
           visible: text !== ""
           color: root.dim

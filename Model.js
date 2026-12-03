@@ -523,8 +523,35 @@ function subtitleText(row) {
   return join([row.kind, row.template, ownershipText(row)])
 }
 
+// "⇄ ~/src→/work, /data→/d rw": one line, home shortened, read-write marked.
+function sharesText(row, hostHome) {
+  var list = tokens(row && row.shares)
+  if (!list.length) return ""
+  var home = String(hostHome || "").replace(/\/+$/, "")
+  var out = list.map(function(token) {
+    var rw = /:rw$/.test(token)
+    var parts = (rw ? token.slice(0, -3) : token.replace(/:ro$/, "")).split(":")
+    var host = parts[0]
+    if (home && (host === home || host.indexOf(home + "/") === 0)) host = "~" + host.slice(home.length)
+    return host + "→" + parts.slice(1).join(":") + (rw ? " rw" : "")
+  })
+  return "⇄ " + out.join(", ")
+}
+
+// Review warning: the :rw tokens of a form (disposable shares only count when the form shows the field).
+function rwShares(form) {
+  return form && form.shares ? tokens(form.shares).filter(function(t) { return /:rw$/.test(t) }) : []
+}
+
+// Names only, never values.
+function secretsText(row) {
+  var names = (row && row.secrets) || []
+  return names.length ? "🔑 " + Array.prototype.join.call(names, ", ") : ""
+}
+
 var ROW_FIELDS = ["name", "kind", "template", "runtime", "ownership", "subtitle", "status",
-  "sshPort", "sshKey", "memory", "cores", "shares", "line", "autostart", "pending", "up", "failing"]
+  "sshPort", "sshKey", "memory", "cores", "shares", "line", "autostart", "pending", "up", "failing",
+  "sharesText", "secretsText"]
 
 var ROW_BOOLEANS = ["autostart", "pending", "up", "failing"]
 
@@ -544,7 +571,7 @@ function rowRecord(row) {
 }
 
 // What the list draws: every row, sorted, with its derived text.
-function rowsFor(rows) {
+function rowsFor(rows, hostHome) {
   var out = []
   var sorted = mergeRows(rows)
   for (var i = 0; i < sorted.length; i++) {
@@ -553,6 +580,8 @@ function rowsFor(rows) {
     for (var k in r) full[k] = r[k]
     full.subtitle = subtitleText(r)
     full.status = statusText(r)
+    full.sharesText = sharesText(r, hostHome)
+    full.secretsText = secretsText(r)
     full.up = r.runtime === "running"
     full.failing = r.runtime === "failed"
     out.push(full)

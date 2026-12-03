@@ -321,3 +321,21 @@ test("capLog merges, caps each line and keeps the last 400 (#39)", () => {
   ok(Model.capLog([], ["\u001b[31mred\u001b[0m"])[0] === "red")
   eq(Model.capLog([], ["x".repeat(3000)])[0].length, 2048)
 })
+
+test("sharesText and secretsText are one-line summaries (#59)", () => {
+  eq(Model.sharesText({ shares: "/home/u/src:/work /data:/d:rw" }, "/home/u"), "⇄ ~/src→/work, /data→/d rw")
+  eq(Model.sharesText({ shares: "/home/ux/a:/a:ro" }, "/home/u"), "⇄ /home/ux/a→/a")
+  eq(Model.sharesText({ shares: "" }, "/home/u"), "")
+  eq(Model.secretsText({ secrets: ["GH_TOKEN", "NPM"] }), "🔑 GH_TOKEN, NPM")
+  eq(Model.secretsText({ secrets: [] }), "")
+  eq(Model.secretsText({}), "")
+  eq(Model.rwShares({ shares: "/a:/a /b:/b:rw" }), ["/b:/b:rw"])
+})
+
+test("a names-only secrets change changes the row record (#59)", () => {
+  const base = { key: "disposable:t1", name: "t1", kind: "disposable", runtime: "stopped", shares: "", secrets: [] }
+  const a = Model.rowRecord(Model.rowsFor([base], "/h")[0])
+  const b = Model.rowRecord(Model.rowsFor([Object.assign({}, base, { secrets: ["GH_TOKEN"] })], "/h")[0])
+  ok(Model.ROW_FIELDS.some(f => a[f] !== b[f]))
+  eq(b.secretsText, "🔑 GH_TOKEN")
+})

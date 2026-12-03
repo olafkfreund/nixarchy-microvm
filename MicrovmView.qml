@@ -728,6 +728,34 @@ FocusScope {
                 wrapMode: Text.WrapAnywhere
               }
 
+              Repeater {
+                model: root.reviewForm ? Model.rwShares(root.reviewForm) : []
+
+                Row {
+                  width: reviewColumn.width
+                  spacing: Style.spacing.md
+
+                  Text {
+                    id: rwGlyph
+                    text: Model.Glyph.alert
+                    textFormat: Text.PlainText
+                    color: Commons.Color.urgent
+                    font.family: root.fontFamily
+                    font.pixelSize: root.fontSize.iconSmall
+                  }
+
+                  Text {
+                    width: parent.width - rwGlyph.width - Style.spacing.md
+                    text: String(modelData).slice(0, -3) + ": the guest can change these host files"
+                    textFormat: Text.PlainText
+                    color: Commons.Color.urgent
+                    font.family: root.fontFamily
+                    font.pixelSize: root.fontSize.caption
+                    wrapMode: Text.WrapAnywhere
+                  }
+                }
+              }
+
               Text {
                 width: parent.width
                 text: "Nothing is built yet. Apply (a) rebuilds the whole system from apps.nix, services.nix and advanced.nix, not only this line. To add modules beyond an SSH key, edit the line in apps.nix afterwards."

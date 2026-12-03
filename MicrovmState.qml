@@ -188,7 +188,7 @@ Singleton {
   property string appsText: ""
 
   readonly property var allRows: Model.rowsFor(
-    Model.disposableRows(root.vms).concat(Model.permanentRows(root.units, root.machines, root.pending)))
+    Model.disposableRows(root.vms).concat(Model.permanentRows(root.units, root.machines, root.pending)), root.home)
   readonly property var rows: root.showStopped ? root.allRows : root.allRows.filter(function(r) { return r.runtime === "running" })
   readonly property var counts: Model.counts(root.allRows)
 
