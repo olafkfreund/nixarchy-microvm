@@ -357,3 +357,11 @@ test("focusOk needs exit 0 and ok, so a failed focus falls back to a launch (#61
   ok(!Model.focusOk(1, "ok"))
   ok(!Model.focusOk(0, ""))
 })
+
+test("startedConsoleTarget is the disposable console without the row check (#61, step 3)", () => {
+  const t = Model.startedConsoleTarget("t1")
+  eq(t.kind, "disposable")
+  eq(t.appId, "org.omarchy.microvm-console-disposable-t1")
+  eq(t.launchArgv, Model.consoleArgv("t1"))
+  eq(Model.startedConsoleTarget("../x"), null)
+})

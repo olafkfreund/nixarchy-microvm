@@ -1504,6 +1504,14 @@ function consoleWindow(clientsJson, appId) {
   return ""
 }
 
+// The console of a disposable VM that has just been started: its row still
+// says stopped, so consoleTarget's row check cannot be used for it.
+function startedConsoleTarget(name) {
+  var appId = consoleAppId("disposable", name)
+  var argv = consoleArgv(name)
+  return appId && argv ? { kind: "disposable", name: name, appId: appId, launchArgv: argv } : null
+}
+
 // Whether `hyprctl dispatch` ran the focus: exit 0 and the word "ok".
 function focusOk(code, stdout) {
   return code === 0 && trim(stdout) === "ok"

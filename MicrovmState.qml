@@ -340,6 +340,7 @@ Singleton {
     if (!argvs || argvs.length === 0) return false
     for (var i = 0; i < argvs.length; i++) if (!argvs[i]) return false
     root.lastError = ""
+    root.consoleAfter = null
     root.next = nextStep || null
     root.abandoning = false
     root.escapable = false
@@ -361,11 +362,18 @@ Singleton {
     return true
   }
 
-  function start(row) {
+  // thenConsole: Enter on a stopped disposable VM, which opens its console
+  // once run --detach exits 0. Bound to this stream; any other stream or
+  // mutation replaces it.
+  function start(row, thenConsole) {
     if (!allowed(row, "start")) return false
     if (row.kind === "permanent") return run([Model.unitArgv("start", row.name)], "starting", row.key)
-    return startStream(Model.runDetachArgv(row.name), "run " + row.name)
+    if (!startStream(Model.runDetachArgv(row.name), "run " + row.name)) return false
+    if (thenConsole === true) root.consoleAfter = Model.startedConsoleTarget(row.name)
+    return true
   }
+
+  property var consoleAfter: null
 
   function stop(row) {
     if (!allowed(row, "stop")) return false
@@ -420,6 +428,7 @@ Singleton {
   }
 
   function beginStream(argv, title, keepLog) {
+    root.consoleAfter = null
     root.lastError = ""
     root.streamTitle = title
     root.streamExit = -1
@@ -1027,6 +1036,9 @@ Singleton {
     stderr: SplitParser { onRead: function(line) { root.appendLog(line) } }
 
     onExited: function(code) {
+      var after = root.consoleAfter
+      root.consoleAfter = null
+      if (code === 0 && after) root.launchConsole(after)
       root.clearBusyNotice()
       root.streamExit = code
       root.appendLog("── exit " + code + " · " + (code === 0 ? "done" : "failed"))

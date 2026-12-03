@@ -288,6 +288,7 @@ FocusScope {
     if (verb === "edit") { if (Model.actionFor(row, root.features, "edit")) openEdit(row); return }
     if (verb === "secrets") { openSecrets(row); return }
     if (verb === "start") { if (MicrovmState.start(row) && row.kind === "disposable") setMode("log") }
+    else if (verb === "startConsole") { if (MicrovmState.start(row, true)) setMode("log") }
     else if (verb === "stop") MicrovmState.stop(row)
     else if (verb === "restart") { if (MicrovmState.restart(row) && row.kind === "disposable") setMode("log") }
   }
