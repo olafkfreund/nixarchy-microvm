@@ -83,3 +83,14 @@ test("presets: digits and the empty-state count are wired (#55)", () => {
   const v = fs.readFileSync(path.join(ROOT, "MicrovmView.qml"), "utf8")
   ok(v.includes("presets: MicrovmState.presets.length"), "the empty text lost its preset count")
 })
+
+test("p is wired in the view and guarded on every key route (#61)", () => {
+  const src = fs.readFileSync(path.join(ROOT, "MicrovmView.qml"), "utf8")
+  ok(/key === "p"/.test(src), "handleTextKey handles p")
+  ok(/presetPick/.test(src), "p is offered only through listActions.presetPick")
+  for (const h of ["onActivateRequested", "onDeleteRequested", "onMoveRequested", "onCloseRequested", "onTabRequested"]) {
+    const at = src.indexOf(h)
+    ok(at !== -1 && src.slice(at, at + 200).includes("presetArmed"), h + " disarms p")
+  }
+  ok(Model.SHORTCUTS.some(s => s.keys.split(/\s+/).includes("p")), "p is on the sheet")
+})

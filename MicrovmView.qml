@@ -125,7 +125,9 @@ FocusScope {
   readonly property var rows: Model.filterRows(MicrovmState.rows, filterText)
   readonly property var cursorRow: Model.rowByKey(rows, cursorKey)
   readonly property var features: MicrovmState.featureState
-  readonly property var listActions: Model.listActions(features, MicrovmState.counts)
+  readonly property var listActions: Model.listActions(features, MicrovmState.counts, MicrovmState.presets.length)
+  // p was pressed: the next key picks a preset or cancels, and nothing else.
+  property bool presetArmed: false
 
   onRowsChanged: {
     var c = Model.resolveCursor(rows, root.cursorKey, root.cursorIndex)
@@ -140,6 +142,7 @@ FocusScope {
   // survives any number of closes.
   function reset() {
     mode = "list"
+    presetArmed = false
     view = MicrovmState.settings.overviewByDefault === true ? "overview" : "list"
     cursorActive = false
     cursorIndex = 0
@@ -258,6 +261,7 @@ FocusScope {
 
   // Called when the surface closes.
   function dismiss() {
+    presetArmed = false
     if (mode === "secrets") setMode("list")
     view = "list"
     helpOpen = false
@@ -430,6 +434,17 @@ FocusScope {
   }
 
   function handleTextKey(key) {
+    if (root.presetArmed) {
+      root.presetArmed = false
+      var armedPick = Model.presetIndex(key, MicrovmState.presets.length)
+      if (armedPick >= 0 && root.listActions.presetPick) {
+        openForm("disposable", "name")
+        // openForm refuses until the upstream verdict; never fill a hidden form.
+        if (root.mode === "form") createForm.pickPreset(armedPick)
+      }
+      return
+    }
+    if (key === "p") { if (root.listActions.presetPick) root.presetArmed = true; return }
     if (key === "?") { root.helpOpen = !root.helpOpen; return }
     if (root.helpOpen) { root.helpOpen = false; return }
     if (key === "/") { filterField.forceActiveFocus(); return }
@@ -495,19 +510,28 @@ FocusScope {
       onActiveFocusChanged: if (activeFocus && root.mode !== "list") Qt.callLater(root.focusForMode)
 
       onMoveRequested: function(dx, dy) {
+        if (root.presetArmed) { root.presetArmed = false; return }
         if (root.helpOpen) { if (dy !== 0) helpSheet.scroll(dy); return }
         if (dy !== 0) root.moveCursor(dy)
       }
       onActivateRequested: {
+        if (root.presetArmed) { root.presetArmed = false; return }
         if (root.helpOpen) root.helpOpen = false
         else root.keyAtCursor("enter")
       }
-      onDeleteRequested: if (!root.helpOpen && root.cursorActive && root.cursorRow) root.askRemove(root.cursorRow)
+      onDeleteRequested: {
+        if (root.presetArmed) { root.presetArmed = false; return }
+        if (!root.helpOpen && root.cursorActive && root.cursorRow) root.askRemove(root.cursorRow)
+      }
       onCloseRequested: {
+        if (root.presetArmed) { root.presetArmed = false; return }
         if (root.helpOpen) root.helpOpen = false
         else root.closeRequested()
       }
-      onTabRequested: function(direction) { root.switchPanelRequested(direction) }
+      onTabRequested: function(direction) {
+        if (root.presetArmed) { root.presetArmed = false; return }
+        root.switchPanelRequested(direction)
+      }
       onTextKey: function(text) { root.handleTextKey(text) }
 
       // Three blocks, not a Column: the header and the footer take their
@@ -1069,6 +1093,7 @@ FocusScope {
           visible: text !== "" && MicrovmState.lastError === "" && root.mode === "list"
           text: {
             if (!root.features.upstreamOk) return MicrovmState.upstreamError || "checking nixarchy…"
+            if (root.presetArmed) return Model.presetLine(MicrovmState.presets)
             if (root.agentNotice !== "") return root.agentNotice
             if (MicrovmState.streaming) return MicrovmState.streamTitle + " …   o to watch"
             if (MicrovmState.streamExit >= 0) {

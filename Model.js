@@ -1772,11 +1772,13 @@ function verbForKey(row, state, key) {
 }
 
 // Keys that belong to the list rather than a row.
-function listActions(state, c) {
+function listActions(state, c, presetCount) {
   var s = state || {}
   var counts = c || {}
   return {
     create: !!s.upstreamOk,
+    // p then a digit: only worth offering when there is a preset to pick.
+    presetPick: !!s.upstreamOk && presetCount > 0,
     // schemaLoaded false means schema.json could not be read, so the reply
     // could never be validated: offering i would be offering a dead key.
     assist: !!s.upstreamOk && !!s.agent && s.aiAssist !== false && s.schemaLoaded !== false,
