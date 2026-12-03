@@ -1,13 +1,13 @@
 ---
-status: approved
+status: draft
 issue: 59
 intent: intent/2026-12-03-59-forwarding-launch.md
 ---
 
 # Spec: Opt into signing-agent forwarding for one VM launch
 
-Probe the installed `nixarchy-vm run --help` separately from the existing
-create capabilities. Expose a stopped disposable VM action when either
+Detect the exact run usage line in the existing side-effect-free
+`nixarchy-vm help` operation. Expose a stopped disposable VM action when either
 forwarding lane is supported. Open a one-launch choice with both supported
 lanes unchecked. A human chooses SSH and GPG independently, then starts the
 VM. Keep authorization and socket validation in the installed CLI. Pass
