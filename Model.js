@@ -20,7 +20,8 @@ var Glyph = {
   sparkle: String.fromCodePoint(0xF1B5D),
   alert: String.fromCodePoint(0xF002A),
   close: String.fromCodePoint(0xF0156),
-  keyboard: String.fromCodePoint(0xF030C)
+  keyboard: String.fromCodePoint(0xF030C),
+  secret: String.fromCodePoint(0xF0306)
 }
 
 var MAX_FIELD = 64
@@ -44,6 +45,7 @@ var SHORTCUTS = [
   { group: "VM", keys: "m", text: "Edit it: the template, or every field of a permanent VM" },
   { group: "VM", keys: "x", text: "Delete it (running disposable stopped first; permanent state kept)" },
   { group: "VM", keys: "y", text: "Copy its name" },
+  { group: "VM", keys: "t", text: "Its secrets: import one, or clear them (disposable)" },
 
   { group: "All VMs", keys: "c", text: "Create a new VM (opens at the name)" },
   { group: "All VMs", keys: "1-9", text: "With no VMs: create from that preset" },
@@ -71,6 +73,12 @@ var SHORTCUTS = [
   { group: "Form", keys: "j  k", text: "Move between fields; on a text field they type, so use tab" },
   { group: "Form", keys: "↓", text: "Open the picker under a template or key field" },
   { group: "Form", keys: "esc", text: "Cancel" },
+
+  { group: "Secrets", keys: "space  ← →", text: "On Source: 1Password, a file, or typed in a terminal" },
+  { group: "Secrets", keys: "tab", text: "Next field" },
+  { group: "Secrets", keys: "enter", text: "Import it" },
+  { group: "Secrets", keys: "C", text: "On Source: clear every secret of this VM" },
+  { group: "Secrets", keys: "esc", text: "Back to the list" },
 
   { group: "Log", keys: "j  k", text: "Scroll (stops following)" },
   { group: "Log", keys: "↑  ↓", text: "Scroll (stops following)" },
@@ -627,7 +635,7 @@ function reviewCommandLines(argvs, snippet) {
 function focusTarget(state) {
   var s = state || {}
   if (s.confirmOpen) return "confirm"
-  if (s.mode === "log" || s.mode === "form" || s.mode === "review") return s.mode
+  if (s.mode === "log" || s.mode === "form" || s.mode === "review" || s.mode === "secrets") return s.mode
   return "list"
 }
 
@@ -1480,6 +1488,61 @@ function optRemoveArgv(name) {
   return isNixAttrName(name) ? ["nixarchy-opt-remove", optPath(name)] : null
 }
 
+// ---------------------------------------------------------------- secrets
+//
+// The plugin never holds a value: 1Password and file imports pass a pointer
+// that nixarchy-vm reads itself, and a typed value goes into a terminal.
+
+var SECRET_SOURCES = ["op", "agenix", "typed"]
+
+function isSecretName(value) {
+  return /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(String(value || ""))
+}
+
+function isSecretRef(source, ref) {
+  var text = String(ref || "")
+  if (source === "op") return /^op:\/\/[^\s"'\\]{1,512}$/.test(text)
+  if (source === "agenix") return text.charAt(0) === "/" && isHostPath(text)
+  return false
+}
+
+function secretImportArgv(vm, name, source, ref) {
+  if (!isReportedName(vm) || !isSecretName(name) || !isSecretRef(source, ref)) return null
+  return ["nixarchy-vm", "secret", "import", vm, name, source === "op" ? "--op" : "--agenix", String(ref)]
+}
+
+function secretStdinArgv(vm, name) {
+  if (!isReportedName(vm) || !isSecretName(name)) return null
+  return tui("secret", ["nixarchy-vm", "secret", "import", vm, name, "--stdin"])
+}
+
+function secretClearArgv(vm) {
+  return isReportedName(vm) ? ["nixarchy-vm", "secret", "clear", vm] : null
+}
+
+var SECRET_VERBS = ["importing secret", "clearing secrets"]
+
+function isSecretVerb(verb) {
+  return SECRET_VERBS.indexOf(verb) !== -1
+}
+
+// A secret verb's failure never quotes the process: its output could carry
+// what was read, so only the exit code reaches the UI.
+function secretFailure(verb, code) {
+  var what = verb === "clearing secrets" ? "clear" : "import"
+  return "secret " + what + " failed (exit " + (code === undefined || code === null ? "?" : code) +
+    "); run nixarchy vm secret " + what + " in a terminal to see why"
+}
+
+// Why the secrets mode's Enter cannot run yet, or "".
+function secretSubmitProblem(name, source, ref) {
+  if (!isSecretName(name)) return "Name: a letter or _, then letters, digits and _"
+  if (SECRET_SOURCES.indexOf(source) === -1) return "Pick a source"
+  if (source === "typed") return ""
+  if (!isSecretRef(source, ref)) return source === "op" ? "Reference: an op://vault/item/field reference" : "Reference: the absolute path of an agenix file"
+  return ""
+}
+
 function copyArgv(name) {
   return isReportedName(name) ? ["wl-copy", "--trim-newline", name] : null
 }
@@ -1535,6 +1598,7 @@ function actionsFor(row, state) {
     if (running) out.push(action("stop", "s", Glyph.stop, "Stop  (s)", true, free))
     else out.push(action("start", "s", Glyph.play, "Start, with the build log here  (s)", false, free))
     out.push(action("logs", "l", Glyph.logs, "Follow the journal  (l)", false, true))
+    if (s.secrets === true) out.push(action("secrets", "t", Glyph.secret, "Secrets  (t)", false, true))
     if (!running) out.push(action("edit", "m", Glyph.edit, "Change the template  (m)", false, free))
     out.push(action("remove", "x", Glyph.remove, "Delete, with its state  (x)", true, free))
   } else {

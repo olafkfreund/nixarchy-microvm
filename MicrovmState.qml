@@ -567,6 +567,17 @@ Singleton {
     return true
   }
 
+  // Secrets: a pointer or nothing goes through here, never a value.
+  function importSecret(row, name, source, ref) {
+    if (!allowed(row, "secrets")) return false
+    if (source === "typed") return detach(Model.secretStdinArgv(row.name, name))
+    return run([Model.secretImportArgv(row.name, name, source, ref)], "importing secret", row.key)
+  }
+
+  function clearSecrets(row) {
+    return allowed(row, "secrets") && run([Model.secretClearArgv(row.name)], "clearing secrets", row.key)
+  }
+
   function console_(row) {
     if (!Model.actionFor(row, root.featureState, "console")) return false
     return detach(row.kind === "permanent" ? Model.sshArgv(row.sshPort, row.sshKey, root.sshKeys, root.home) : Model.consoleArgv(row.name))
@@ -928,7 +939,7 @@ Singleton {
       if (decision.do === "fail" || decision.do === "done") { waitTimer.stop(); deadlineTimer.stop() }
       if (root.queue.length === 0 || failed) root.clearBusyNotice()
       if (failed && !root.abandoning && decision.do !== "wait") {
-        var why = Model.processFailure({
+        var why = Model.isSecretVerb(root.pendingVerb) ? Model.secretFailure(root.pendingVerb, code) : Model.processFailure({
           verb: root.pendingVerb, key: Model.pendingName(root.pendingKey),
           command: root.pendingCommand, code: code,
           stdout: actionOut.text, stderr: actionErr.text, refused: refused

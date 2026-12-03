@@ -41,6 +41,7 @@ FocusScope {
   readonly property int bodyNatural: root.mode === "form" ? createForm.implicitHeight
     : root.mode === "log" ? logView.implicitHeight
     : root.mode === "review" ? review.implicitHeight
+    : root.mode === "secrets" ? secretsPane.implicitHeight
     : list.implicitHeight + (emptyState.visible ? emptyState.implicitHeight : 0)
   implicitHeight: chromeHeight + bodyNatural
   // 0 before the host has sized us -- first frame, and the keep-loaded reopen --
@@ -53,7 +54,7 @@ FocusScope {
 
   // ------------------------------------------------------------------ state
 
-  // list | form | review | log. The form, the review and the log own the
+  // list | form | review | log | secrets. Every mode but the list owns the
   // keyboard while open.
   property string mode: "list"
   // Which host this view is in ("bar" or "menu"); it owns the agent calls it starts.
@@ -169,6 +170,7 @@ FocusScope {
     if (target === "log") logView.forceActiveFocus()
     else if (target === "form") createForm.focusCurrent()
     else if (target === "review") review.forceActiveFocus()
+    else if (target === "secrets") secretSourceItem.forceActiveFocus()
     else {
       // Taking focus away from the filter is the operation, not a tidy-up:
       // keyCatcher's `blocked` includes filterField.activeFocus, so leaving the
@@ -277,6 +279,7 @@ FocusScope {
     if (verb === "copy") { MicrovmState.copyName(row.name); return }
     if (verb === "remove") { askRemove(row); return }
     if (verb === "edit") { if (Model.actionFor(row, root.features, "edit")) openEdit(row); return }
+    if (verb === "secrets") { openSecrets(row); return }
     if (verb === "start") { if (MicrovmState.start(row) && row.kind === "disposable") setMode("log") }
     else if (verb === "stop") MicrovmState.stop(row)
     else if (verb === "restart") { if (MicrovmState.restart(row) && row.kind === "disposable") setMode("log") }
@@ -290,6 +293,68 @@ FocusScope {
 
   function apply() {
     if (MicrovmState.apply()) root.closeRequested()
+  }
+
+  // ---------------------------------------------------------- secrets
+  //
+  // Only a name, a source and a pointer are ever typed here. A typed value
+  // goes into a terminal that nixarchy-vm reads, never into this view.
+
+  property string secretsKey: ""
+  property string secretSource: "op"
+  property string secretProblem: ""
+  readonly property var secretsRow: secretsKey !== "" ? Model.rowByKey(MicrovmState.allRows, secretsKey) : null
+
+  function openSecrets(row) {
+    if (!Model.actionFor(row, root.features, "secrets")) return
+    root.secretsKey = row.key
+    root.secretSource = "op"
+    root.secretProblem = ""
+    secretName.text = ""
+    secretRef.text = ""
+    setMode("secrets")
+  }
+
+  function cycleSecretSource(delta) {
+    var list = Model.SECRET_SOURCES
+    root.secretSource = list[(list.indexOf(root.secretSource) + delta + list.length) % list.length]
+    root.secretProblem = ""
+  }
+
+  function submitSecret() {
+    var row = root.secretsRow
+    if (!row) { setMode("list"); return }
+    var problem = Model.secretSubmitProblem(secretName.text, root.secretSource, secretRef.text)
+    if (problem) { root.secretProblem = problem; return }
+    if (MicrovmState.importSecret(row, secretName.text, root.secretSource, secretRef.text)) {
+      secretRef.text = ""
+      setMode("list")
+    } else root.secretProblem = MicrovmState.lastError
+  }
+
+  function askClearSecrets() {
+    var row = root.secretsRow
+    if (!row) return
+    if (MicrovmState.mutating) { root.secretProblem = MicrovmState.busyText(); return }
+    var key = row.key
+    ask(function() {
+      var r = Model.rowByKey(MicrovmState.allRows, key)
+      if (r && MicrovmState.clearSecrets(r)) root.setMode("list")
+    }, "Clear every secret of " + row.name + "? The VM gets none at its next start.", "Clear")
+  }
+
+  // Tab order: source, name, then the reference when the source has one.
+  function secretsNav(event, from) {
+    var order = [secretSourceItem, secretName].concat(root.secretSource === "typed" ? [] : [secretRef])
+    if (event.key === Qt.Key_Escape) { setMode("list"); return true }
+    if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) { submitSecret(); return true }
+    if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {
+      var at = order.indexOf(from)
+      var step = event.key === Qt.Key_Backtab ? -1 : 1
+      order[(at + step + order.length) % order.length].forceActiveFocus()
+      return true
+    }
+    return false
   }
 
   // ---------------------------------------------------------- confirmation
@@ -386,7 +451,7 @@ FocusScope {
     // deletes. Capital X only, and only while the offer stands.
     if (key === "X") { if (MicrovmState.escapable && !MicrovmState.streaming) MicrovmState.abandon(); return }
     // Row keys: only what actionsFor lists for the row under the cursor.
-    if ("esrlmxy".indexOf(key) !== -1 && key.length === 1) keyAtCursor(key === "e" ? "enter" : key)
+    if ("esrlmxyt".indexOf(key) !== -1 && key.length === 1) keyAtCursor(key === "e" ? "enter" : key)
   }
 
   // The hint under the list: why the obvious key is not there for this row.
@@ -687,6 +752,135 @@ FocusScope {
             opacity: 0.65
             font.family: root.fontFamily
             font.pixelSize: root.fontSize.caption
+          }
+        }
+
+        // Secrets of one disposable VM: names only, and a pointer to import.
+        FocusScope {
+          id: secretsPane
+          visible: root.mode === "secrets"
+          anchors.fill: parent
+          implicitHeight: secretsColumn.implicitHeight + secretsFooter.implicitHeight + Style.spacing.md
+
+          Column {
+            id: secretsColumn
+            width: parent.width
+            spacing: Style.spacing.sm
+
+            Text {
+              width: parent.width
+              text: root.secretsRow ? "Secrets of " + root.secretsRow.name : ""
+              textFormat: Text.PlainText
+              color: root.foreground
+              font.family: root.fontFamily
+              font.pixelSize: root.fontSize.body
+              font.bold: true
+              elide: Text.ElideRight
+            }
+
+            Text {
+              width: parent.width
+              text: (root.secretsRow && root.secretsRow.secrets && root.secretsRow.secrets.length
+                ? "Set: " + Array.prototype.join.call(root.secretsRow.secrets, ", ") : "None set")
+                + ". Values never pass through this plugin; a change applies at the next start."
+              textFormat: Text.PlainText
+              color: root.dim
+              font.family: root.fontFamily
+              font.pixelSize: root.fontSize.caption
+              wrapMode: Text.WordWrap
+            }
+
+            Item {
+              id: secretSourceItem
+              width: parent.width
+              height: sourceText.implicitHeight
+              Keys.onPressed: function(event) {
+                if (root.secretsNav(event, secretSourceItem)) { event.accepted = true; return }
+                if (event.key === Qt.Key_Space || event.key === Qt.Key_Right) { root.cycleSecretSource(1); event.accepted = true }
+                else if (event.key === Qt.Key_Left) { root.cycleSecretSource(-1); event.accepted = true }
+                else if (event.text === "C") { root.askClearSecrets(); event.accepted = true }
+              }
+
+              Text {
+                id: sourceText
+                width: parent.width
+                text: (secretSourceItem.activeFocus ? "› " : "  ") + "Source:   "
+                  + (root.secretSource === "op" ? "[1Password]" : "1Password") + "   "
+                  + (root.secretSource === "agenix" ? "[a file]" : "a file") + "   "
+                  + (root.secretSource === "typed" ? "[typed in a terminal]" : "typed in a terminal")
+                textFormat: Text.PlainText
+                color: secretSourceItem.activeFocus ? Commons.Color.accent : root.foreground
+                font.family: root.fontFamily
+                font.pixelSize: root.fontSize.caption
+                elide: Text.ElideRight
+              }
+            }
+
+            Text {
+              text: "Name"
+              textFormat: Text.PlainText
+              color: secretName.activeFocus ? root.foreground : root.dim
+              font.family: root.fontFamily
+              font.pixelSize: root.fontSize.caption
+            }
+
+            TextField {
+              id: secretName
+              width: parent.width
+              foreground: root.foreground
+              font.family: root.fontFamily
+              font.pixelSize: root.fontSize.caption
+              placeholderText: "e.g. GH_TOKEN"
+              onTextEdited: root.secretProblem = ""
+              Keys.onPressed: function(event) { if (root.secretsNav(event, secretName)) event.accepted = true }
+            }
+
+            Text {
+              visible: root.secretSource !== "typed"
+              text: "Reference"
+              textFormat: Text.PlainText
+              color: secretRef.activeFocus ? root.foreground : root.dim
+              font.family: root.fontFamily
+              font.pixelSize: root.fontSize.caption
+            }
+
+            TextField {
+              id: secretRef
+              visible: root.secretSource !== "typed"
+              width: parent.width
+              foreground: root.foreground
+              font.family: root.fontFamily
+              font.pixelSize: root.fontSize.caption
+              placeholderText: root.secretSource === "op" ? "op://vault/item/field" : "/run/agenix/name"
+              onTextEdited: root.secretProblem = ""
+              Keys.onPressed: function(event) { if (root.secretsNav(event, secretRef)) event.accepted = true }
+            }
+
+            Text {
+              visible: text !== ""
+              width: parent.width
+              text: root.secretProblem !== "" ? root.secretProblem
+                : root.secretSource === "typed" ? "Enter opens a terminal; type the value there." : ""
+              textFormat: Text.PlainText
+              color: root.secretProblem !== "" ? Commons.Color.urgent : root.dim
+              font.family: root.fontFamily
+              font.pixelSize: root.fontSize.caption
+              wrapMode: Text.WordWrap
+            }
+          }
+
+          Text {
+            id: secretsFooter
+            anchors.bottom: parent.bottom
+            width: parent.width
+            horizontalAlignment: Text.AlignRight
+            text: "space source   tab next   enter import   C clear all   esc back"
+            textFormat: Text.PlainText
+            color: root.foreground
+            opacity: 0.65
+            font.family: root.fontFamily
+            font.pixelSize: root.fontSize.caption
+            elide: Text.ElideLeft
           }
         }
 
