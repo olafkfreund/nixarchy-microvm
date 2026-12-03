@@ -77,6 +77,96 @@ which has #59. Line numbers were read there.
    - Not `omarchy-launch-or-focus-tui`: its `\b` regex matches `t1` against
      `t1-x`.
 
+## Revisions after Codex's plan review (2026-12-03)
+
+Codex reviewed the draft through agent-mcp (gpt-6.2-astra). Each finding was
+checked against the cited lines. These revisions override the step text
+where they differ.
+
+1. **P1, console identity includes the kind.**
+   - The app id is `org.omarchy.microvm-console-<kind>-<name>`, because a
+     disposable and a permanent VM may share a name
+     (`validateForm`, `Model.js:1103-1106`).
+   - **Deviation from spec §6:** the spec named the app id without the kind;
+     this plan adds it.
+   - Step 1 tests two same-named rows of different kinds.
+2. **P1, the console opens for the completed start, not the stopped row.**
+   - Step 4 splits `console_` into two parts:
+     - a row-checked entry, for Enter on a running row;
+     - `launchConsole(target)`, where `target = {kind, name, launchArgv}` is
+       built and validated in `Model.consoleTarget(row, …)`.
+   - Step 3 binds `consoleAfter` to the accepted stream as a target, not by
+     parsing `streamTitle`.
+   - It is cleared on an accepted replacement mutation, on its own exit, and
+     by `startStream` starts that bypass `run()`.
+   - Step 4 lands before step 3; they swap.
+   - `MicrovmView.qml:280` is updated with the rename.
+3. **P1, the live-test cleanup removes only what the test created.**
+   - Snapshot the VM names first, and remove only names that are new
+     afterwards, each after its stop.
+   - The notification test stops `t1` between the CLI start and the popup
+     start.
+4. **P2, `p` is a one-shot guard on every key route.**
+   - `presetArmed` is consumed by `handleTextKey` and by the `PanelKeyCatcher`
+     handlers (`MicrovmView.qml:497-511`: activate, delete, move, close,
+     tab), so `p` then Enter only disarms.
+   - It is reset in `dismiss` and on reopen.
+   - `p` is offered through `listActions` only when presets exist and create
+     is available.
+   - `commands.test.js:177-182` and a `p` wiring test are updated.
+5. **P2, the Name field shows what will be submitted.**
+   - The suggestion is set in `CreateForm.start` before `setForm`.
+   - A template follow writes the Name input and bumps `formVersion`
+     (`CreateForm.qml:357-362`, `485-490`).
+   - Ownership of the suggestion ends on an edit, an agent fill, a preset, a
+     switch to permanent, or the user typing.
+6. **P2, guarding a launch in flight.**
+   - A per-target "launching" mark holds for up to 3 s, cleared when a lookup
+     finds the window.
+   - A second request in that window is ignored.
+   - No lock and no idle poll.
+   - Each request captures its own target before the lookup starts.
+7. **P2, focus failure falls back to a launch.**
+   - Focus runs in a small Process. A non-zero exit, or a stdout that isn't
+     `ok`, launches instead, as `omarchy-launch-or-focus:15` does.
+   - `Model.clientsArgv()` (`["timeout", "2", "hyprctl", "clients", "-j"]`)
+     is built and tested in `Model.js`.
+8. **P2, the fifth start notification goes out without an action.**
+   - `notifyArgv(event, withAction)` builds the started notification with or
+     without `--wait -A`.
+   - A slot is released on every exit path.
+   - Each action is bound to its own target.
+   - The README lists `notify-send` and `hyprctl` as requirements.
+9. **P2, timeouts.**
+   - One decision, `Model.timeoutNotice(next)`, is reached from both the
+     deadline timer and `continueAfter`'s timeout path before the step is
+     cleared.
+   - It notifies only when `next.then === "rm"`; a restart timeout doesn't
+     notify.
+   - Exactly one notification goes out per delete timeout.
+10. **P2, the unit-failure baseline advances on every successful read**,
+    whatever the gating.
+    - A failed read never initialises or replaces it.
+    - Tests: a failed first read, a first read already failed, running →
+      failed, and failed → failed across a surface close.
+11. **P2, settings flow through the existing writer.**
+    - `Panel.qml:19-42` gains `notify` and `showCount` `setting(…)`
+      properties, `pushSettings` fields and change handlers.
+    - `Menu.qml:51-54,71` gains the same, so opening either surface keeps
+      them.
+    - `settings.test.js:4` defaults, and explicit `false`, are tested.
+12. **P2, bar width.**
+    - `BarIconButton` fixes its width to `slotSize`
+      (`Ui/BarIconButton.qml:33-45`).
+    - `Panel.qml` widens its `implicitWidth` by the label's width when the
+      label shows.
+    - Checked live with a two-digit count and `•`.
+13. **P2, docs.** With no bar placed and the menu closed, outside unit
+    changes are not watched. An operation already in flight still notifies
+    when it ends. No new gate and no timer.
+
+Revised order: **1, 2, 4, 3, 5, 6, 7**.
+
 ## Steps
 
 One commit per step, citing it as `(#61, step N)`.
