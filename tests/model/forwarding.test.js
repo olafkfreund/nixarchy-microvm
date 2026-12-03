@@ -1,4 +1,17 @@
 const { test, eq, Model } = require("../harness.js")
+const fs = require("node:fs")
+const path = require("node:path")
+const vm = require("node:vm")
+
+const viewSource = fs.readFileSync(path.join(__dirname, "..", "..", "MicrovmView.qml"), "utf8")
+
+function viewMethods(names, bindings) {
+  const methods = names.map(name =>
+    viewSource.match(new RegExp("^  function " + name + "\\([^\\n]*\\n[\\s\\S]*?^  }", "m"))[0])
+  const context = vm.createContext({ Model, ...bindings })
+  vm.runInContext(methods.join("\n"), context)
+  return context
+}
 
 const RUN_USAGE = "  nixarchy vm run --detach [--ssh-agent] [--gpg-agent] <name>"
 const HELP = `Usage:
@@ -85,13 +98,6 @@ test("only a stopped disposable with help-advertised support offers f", () => {
 })
 
 test("the forwarding view resets consent and rechecks the selected row before start", () => {
-  const fs = require("node:fs")
-  const path = require("node:path")
-  const vm = require("node:vm")
-  const source = fs.readFileSync(path.join(__dirname, "..", "..", "MicrovmView.qml"), "utf8")
-  const methods = ["clearForwarding", "openForwarding", "submitForwarding"].map(name =>
-    source.match(new RegExp("^  function " + name + "\\([^\\n]*\\n[\\s\\S]*?^  }", "m"))[0])
-
   const row = { key: "disposable:vm", kind: "disposable", runtime: "stopped", name: "vm" }
   const root = { opened: true, mode: "list", forwardingKey: "", features: { upstreamOk: true, forwarding: ["ssh", "gpg"] } }
   const sshLane = { visible: true, checked: true }
@@ -99,6 +105,8 @@ test("the forwarding view resets consent and rechecks the selected row before st
   const runs = []
   const state = {
     allRows: [row],
+    featureState: root.features,
+    resetAgent() {},
     startForwarding(current, lanes) {
       const action = Model.actionFor(current, root.features, "startForwarding")
       const argv = action && action.enabled ? Model.runForwardingArgv(current.name, lanes, root.features.forwarding) : null
@@ -106,13 +114,28 @@ test("the forwarding view resets consent and rechecks the selected row before st
       return !!argv
     }
   }
-  const context = vm.createContext({ root, Model, MicrovmState: state, sshLane, gpgLane, setMode: mode => { root.mode = mode } })
-  vm.runInContext(methods.join("\n"), context)
+  const createForm = { start() {}, startEdit() {} }
+  const context = viewMethods(["clearForwarding", "openForwarding", "submitForwarding", "setMode", "openForm", "openEdit"],
+    { root, MicrovmState: state, sshLane, gpgLane, createForm, Qt: { callLater() {} } })
 
   context.openForwarding(row)
   eq([root.mode, sshLane.checked, gpgLane.checked], ["forwarding", false, false])
   context.submitForwarding()
   eq(runs, [])
+
+  sshLane.checked = true
+  root.confirmOpen = true
+  context.submitForwarding()
+  eq(runs, [])
+  root.confirmOpen = false
+
+  for (const open of [() => context.openForm("disposable", "name"), () => context.openEdit(row)]) {
+    sshLane.checked = true
+    gpgLane.checked = true
+    open()
+    eq([root.mode, root.forwardingKey, sshLane.checked, gpgLane.checked], ["form", "", false, false])
+    context.openForwarding(row)
+  }
 
   sshLane.checked = true
   root.opened = false
@@ -131,4 +154,57 @@ test("the forwarding view resets consent and rechecks the selected row before st
   context.submitForwarding()
   eq(runs, [["nixarchy-vm", "run", "--detach", "--ssh-agent", "vm"]])
   eq(root.mode, "log")
+})
+
+test("forwarding keeps Tab within its controls and Enter acts only on a focused button", () => {
+  const root = { mode: "forwarding", confirmOpen: false }
+  const Qt = { Key_Tab: 1, Key_Backtab: 2, Key_Return: 3, Key_Enter: 4, Key_Escape: 5, ShiftModifier: 8 }
+  let focused
+  let starts = 0
+  const control = (name, visible = true, enabled = true) => ({
+    visible, enabled,
+    get activeFocus() { return focused === name },
+    forceActiveFocus() { focused = name }
+  })
+  const sshLane = control("ssh", false)
+  const gpgLane = control("gpg")
+  const forwardingStart = control("start", true, false)
+  const context = viewMethods(["focusForMode", "focusForwarding", "handleForwardingKey"], {
+    root, Qt, sshLane, gpgLane, forwardingStart, forwardingCancel: control("cancel"),
+    keyCatcher: control("confirm"), filterField: {},
+    submitForwarding() { starts++ },
+    setMode(mode) { root.mode = mode }
+  })
+  const press = (key, modifiers = 0) => {
+    const event = { key, modifiers, accepted: false }
+    context.handleForwardingKey(event)
+    eq(event.accepted, true)
+  }
+
+  eq(Model.focusTarget(root), "forwarding")
+  context.focusForMode()
+  eq(focused, "gpg")
+  press(Qt.Key_Return)
+  eq([root.mode, starts], ["forwarding", 0])
+  press(Qt.Key_Tab)
+  eq(focused, "cancel")
+  press(Qt.Key_Tab)
+  eq(focused, "gpg")
+  press(Qt.Key_Tab, Qt.ShiftModifier)
+  eq(focused, "cancel")
+  forwardingStart.enabled = true
+  press(Qt.Key_Backtab)
+  eq(focused, "start")
+  press(Qt.Key_Enter)
+  eq(starts, 1)
+
+  root.confirmOpen = true
+  eq(Model.focusTarget(root), "confirm")
+  context.focusForMode()
+  eq(focused, "confirm")
+  root.confirmOpen = false
+  context.focusForMode()
+  press(Qt.Key_Backtab)
+  press(Qt.Key_Return)
+  eq([root.mode, starts], ["list", 1])
 })

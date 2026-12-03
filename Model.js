@@ -698,7 +698,7 @@ function reviewCommandLines(argvs, snippet) {
 function focusTarget(state) {
   var s = state || {}
   if (s.confirmOpen) return "confirm"
-  if (s.mode === "log" || s.mode === "form" || s.mode === "review" || s.mode === "secrets") return s.mode
+  if (s.mode === "log" || s.mode === "form" || s.mode === "review" || s.mode === "secrets" || s.mode === "forwarding") return s.mode
   return "list"
 }
 

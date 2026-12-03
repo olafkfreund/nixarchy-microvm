@@ -39,6 +39,9 @@ authorization still belong to `nixarchy-vm`.
 ## Evidence
 
 - 1: The checked #2027 draft has both flags in the global `nixarchy-vm help` run usage line. Plugin main already calls the safe global help verb for its baseline support checks.
+- 2: `node tests/run.js` → 206 passed, including modal focus priority and clearing forwarding selections on a form transition.
+- 2: Offscreen Quickshell loaded the real Omarchy components and confirmed that an empty selection starts nothing, dismissal clears both choices, and selecting SSH starts only `run --detach --ssh-agent fixture` through the recording CLI.
+- 2 red: The same offscreen fixture failed on dismissal with the GPG reset deliberately removed.
 
 ## Review triage
 
@@ -51,3 +54,8 @@ authorization still belong to `nixarchy-vm`.
 - claude r1 F6 Row projection and status IPC needed explicit boundaries => fixed (Steps 1 and 2)
 - claude r1 F7 The provisional fixture needed a publish-time revision guard => fixed (Step 3)
 - claude r1 F8 Missing upstream docs and safe fixture instructions => fixed (Steps 2 and 3)
+
+- agy-diff r1: 3 findings
+- agy-diff r1 F1 Forwarding focus could bypass confirmation => fixed (route through the shared focus decision and refuse submission while a modal is open)
+- agy-diff r1 F2 Tab and Enter needed an explicit order and the controls needed theme tokens => fixed (use visible enabled controls for navigation and the Omarchy button's theme properties)
+- agy-diff r1 F3 Create and Edit left retained choices => fixed (both routes use the existing mode transition)

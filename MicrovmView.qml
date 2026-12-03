@@ -176,7 +176,7 @@ FocusScope {
     else if (target === "form") createForm.focusCurrent()
     else if (target === "review") review.forceActiveFocus()
     else if (target === "secrets") secretSourceItem.forceActiveFocus()
-    else if (root.mode === "forwarding") (sshLane.visible ? sshLane : gpgLane.visible ? gpgLane : forwardingCancel).forceActiveFocus()
+    else if (target === "forwarding") focusForwarding(0)
     else {
       // Taking focus away from the filter is the operation, not a tidy-up:
       // keyCatcher's `blocked` includes filterField.activeFocus, so leaving the
@@ -195,9 +195,7 @@ FocusScope {
       MicrovmState.lastError = MicrovmState.upstreamError || "checking nixarchy…"
       return
     }
-    root.mode = "form"
-    root.agentNotice = ""
-    root.helpOpen = false
+    setMode("form")
     // The form binds agentError; clearing it there would break the binding
     // (#7). #23 owns the agent's lifecycle, so this goes through its API
     // rather than writing the property directly.
@@ -208,9 +206,7 @@ FocusScope {
   // m on a row: the template of a disposable VM, every field of a
   // permanent one.
   function openEdit(row) {
-    root.mode = "form"
-    root.agentNotice = ""
-    root.helpOpen = false
+    setMode("form")
     MicrovmState.resetAgent(root.surface)
     createForm.startEdit(row)
   }
@@ -327,12 +323,38 @@ FocusScope {
   }
 
   function submitForwarding() {
-    if (!root.opened || root.mode !== "forwarding") return
+    if (!root.opened || root.mode !== "forwarding" || root.confirmOpen) return
     var row = Model.rowByKey(MicrovmState.allRows, root.forwardingKey)
     var selected = []
     if (sshLane.visible && sshLane.checked) selected.push("ssh")
     if (gpgLane.visible && gpgLane.checked) selected.push("gpg")
     if (selected.length && MicrovmState.startForwarding(row, selected)) setMode("log")
+  }
+
+  function focusForwarding(direction) {
+    var controls = [sshLane, gpgLane, forwardingStart, forwardingCancel].filter(function(control) {
+      return control.visible && control.enabled
+    })
+    if (!controls.length) return
+    var current = controls.findIndex(function(control) { return control.activeFocus })
+    var next = direction === 0 || current === -1
+      ? (direction < 0 ? controls.length - 1 : 0)
+      : (current + direction + controls.length) % controls.length
+    controls[next].forceActiveFocus()
+  }
+
+  function handleForwardingKey(event) {
+    if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {
+      focusForwarding(event.key === Qt.Key_Backtab || (event.modifiers & Qt.ShiftModifier) ? -1 : 1)
+    } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+      if (forwardingStart.activeFocus && forwardingStart.enabled) submitForwarding()
+      else if (forwardingCancel.activeFocus) setMode("list")
+    } else if (event.key === Qt.Key_Escape) {
+      setMode("list")
+    } else {
+      return
+    }
+    event.accepted = true
   }
 
   // ---------------------------------------------------------- secrets
@@ -526,7 +548,10 @@ FocusScope {
     anchors.fill: parent
 
     Keys.onPressed: function(event) {
-      if (!root.confirmOpen) return
+      if (!root.confirmOpen) {
+        if (root.mode === "forwarding") root.handleForwardingKey(event)
+        return
+      }
       // ConfirmDialog.handleKey knows Escape, Left/Right/Tab/Backtab and
       // Return/Enter, and nothing else -- there is no y and no n anywhere in
       // it. The keys the docs promise have to be answered here.
@@ -850,8 +875,6 @@ FocusScope {
           anchors.fill: parent
           implicitHeight: forwardingOptions.implicitHeight
 
-          Keys.onEscapePressed: root.setMode("list")
-
           Column {
             id: forwardingOptions
             width: parent.width
@@ -882,29 +905,45 @@ FocusScope {
               id: sshLane
               visible: root.features.forwarding.indexOf("ssh") !== -1
               text: "SSH agent"
-              Keys.onReturnPressed: function(event) { event.accepted = true }
-              Keys.onEnterPressed: function(event) { event.accepted = true }
+              palette.windowText: root.foreground
+              font.family: root.fontFamily
+              font.pixelSize: root.fontSize.caption
+              // Catch navigation before the controls apply their own key handling.
+              Keys.forwardTo: [keyRoot]
             }
 
             CheckBox {
               id: gpgLane
               visible: root.features.forwarding.indexOf("gpg") !== -1
               text: "GPG agent"
-              Keys.onReturnPressed: function(event) { event.accepted = true }
-              Keys.onEnterPressed: function(event) { event.accepted = true }
+              palette.windowText: root.foreground
+              font.family: root.fontFamily
+              font.pixelSize: root.fontSize.caption
+              Keys.forwardTo: [keyRoot]
             }
 
             Row {
               spacing: Style.spacing.sm
               Button {
+                id: forwardingStart
                 text: "Start"
                 enabled: !!root.forwardingAction && root.forwardingAction.enabled
                   && ((sshLane.visible && sshLane.checked) || (gpgLane.visible && gpgLane.checked))
+                foreground: root.foreground
+                fontFamily: root.fontFamily
+                fontSize: root.fontSize.caption
+                focusable: true
+                Keys.forwardTo: [keyRoot]
                 onClicked: root.submitForwarding()
               }
               Button {
                 id: forwardingCancel
                 text: "Cancel"
+                foreground: root.foreground
+                fontFamily: root.fontFamily
+                fontSize: root.fontSize.caption
+                focusable: true
+                Keys.forwardTo: [keyRoot]
                 onClicked: root.setMode("list")
               }
             }
