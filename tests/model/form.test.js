@@ -370,3 +370,17 @@ test("a :rw share is refused on the write path when nixarchy has no shares (#59,
   const now = Object.assign({}, old, { shares: true })
   ok(/readOnly = false;/.test(Model.machineSnippet(f, [], TEMPLATES, "/home/u", state, now) || ""))
 })
+
+test("the Shares field: visibility matrix and submit for a disposable create", () => {
+  const H = "/home/u", S = "/home/u/.local/state/nixarchy/microvm"
+  const keys = (f, st) => Model.visibleFields(f, st).map(x => x.key)
+  const create = { kind: "disposable", editing: false, name: "t1", template: "shell", shares: "~/src:/mnt/src", advanced: false }
+  ok(keys(create, { shares: true }).includes("shares"))
+  ok(!keys(create, { shares: false }).includes("shares"))
+  ok(!keys(Object.assign({}, create, { editing: true }), { shares: true }).includes("shares"))
+  ok(!keys({ kind: "permanent", advanced: false }, { shares: true }).includes("shares"))
+  ok(keys({ kind: "permanent", advanced: true }, {}).includes("shares"))
+  const on = { upstreamOk: true, shares: true }, off = { upstreamOk: true, shares: false }
+  eq(Model.submitArgvs(create, [], TEMPLATES, H, S, on)[0].slice(-2), ["--share", "/home/u/src:/mnt/src:ro"])
+  eq(Model.submitArgvs(create, [], TEMPLATES, H, S, off), [["nixarchy-vm", "create", "t1", "--template", "shell"]])
+})

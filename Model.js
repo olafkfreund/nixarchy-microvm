@@ -232,7 +232,27 @@ function parseJsonArray(raw) {
   }
 }
 
-// `nixarchy vm list --json`: [{name, template, running, dir}].
+// `nixarchy vm list --json`: [{name, template, running, dir, shares, secrets}].
+// shares: [{host, guest, mode}]; secrets: names only, never values.
+function parseShareList(list) {
+  var out = []
+  for (var i = 0; i < (list || []).length; i++) {
+    var s = list[i] || {}
+    var guest = normalizeGuestPath(s.guest)
+    if (!isPath(s.host) || String(s.host).charAt(0) !== "/" || !guest || guest !== s.guest
+        || (s.mode !== "ro" && s.mode !== "rw")) continue
+    out.push({ host: String(s.host), guest: guest, mode: s.mode })
+  }
+  return out
+}
+
+function parseSecretList(list) {
+  var out = []
+  for (var i = 0; i < (list || []).length; i++)
+    if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(String(list[i]))) out.push(String(list[i]))
+  return out
+}
+
 function parseVmList(raw) {
   var out = []
   if (!isJsonList(raw)) return out
@@ -244,7 +264,9 @@ function parseVmList(raw) {
       name: String(item.name),
       template: isTemplateName(item.template) ? String(item.template) : "?",
       running: item.running === true,
-      dir: sanitize(item.dir, 4096)
+      dir: sanitize(item.dir, 4096),
+      shares: parseShareList(item.shares),
+      secrets: parseSecretList(item.secrets)
     })
   }
   return out
@@ -361,6 +383,7 @@ function baseRow(kind, name) {
     cores: "",
     autostart: true,
     shares: "",
+    secrets: [],
     line: ""
   }
 }
@@ -371,6 +394,8 @@ function disposableRows(vms) {
     var row = baseRow("disposable", vms[i].name)
     row.template = vms[i].template
     row.runtime = vms[i].running ? "running" : "stopped"
+    row.shares = (vms[i].shares || []).map(function(s) { return s.host + ":" + s.guest + (s.mode === "rw" ? ":rw" : "") }).join(" ")
+    row.secrets = vms[i].secrets || []
     out.push(row)
   }
   return out
@@ -1214,8 +1239,14 @@ var FORM_FIELDS = [
   { key: "advanced", widget: "bool", label: "SSH and shares", permanent: true },
   { key: "sshPort", widget: "text", label: "SSH port on the host", hint: "Empty means console only. 1024 to 65535", permanent: true, advanced: true },
   { key: "sshKey", widget: "key", label: "SSH public key", hint: "↓ picks one from ~/.ssh; needed to log in over the port", permanent: true, advanced: true },
-  { key: "shares", widget: "text", label: "Shares", hint: "host:guest pairs, space-separated, e.g. ~/src:/mnt/src", permanent: true, advanced: true }
+  { key: "shares", widget: "text", label: "Shares", hint: "host:guest[:rw], space-separated; read-only unless :rw", sharesField: true }
 ]
+
+// What this nixarchy's help text offers beyond the baseline verdict.
+function upstreamFeatures(helpText) {
+  var text = String(helpText || "")
+  return { shares: /--share\b/.test(text), secrets: /vm secret import/.test(text) }
+}
 
 // `state` has agent/aiAssist and preset counts; optional rows need their source.
 function visibleFields(form, state) {
@@ -1225,6 +1256,12 @@ function visibleFields(form, state) {
     var field = FORM_FIELDS[i]
     if (field.create && f.editing === true) continue
     if (field.presets && !(state && (state.presets > 0 || state.presetErrors > 0))) continue
+    if (field.sharesField) {
+      // Permanent: under Advanced. Disposable: a create with the feature on.
+      if (f.kind === "permanent" ? f.advanced !== true : (f.editing === true || !(state && state.shares))) continue
+      out.push(field)
+      continue
+    }
     if (field.permanent && f.kind !== "permanent") continue
     if (field.disposable && f.kind === "permanent") continue
     if (field.advanced && f.advanced !== true) continue
@@ -1379,9 +1416,16 @@ function rmVmArgv(name) {
   return isReportedName(name) ? ["nixarchy-vm", "rm", name] : null
 }
 
-function createVmArgv(name, template, templates) {
+function createVmArgv(name, template, templates, sharesValue, hostHome, stateDir) {
   if (!isVmName(name, "disposable") || !isTemplate(template, templates)) return null
-  return ["nixarchy-vm", "create", name, "--template", template]
+  var shares = parseShares(sharesValue, hostHome, "disposable", stateDir)
+  if (shares.error) return null
+  var argv = ["nixarchy-vm", "create", name, "--template", template]
+  for (var i = 0; i < shares.shares.length; i++) {
+    var sh = shares.shares[i]
+    argv.push("--share", sh.source + ":" + sh.mountPoint + ":" + (sh.readOnly ? "ro" : "rw"))
+  }
+  return argv
 }
 
 function setTemplateArgv(name, template, templates) {
@@ -1459,7 +1503,8 @@ function submitArgvs(form, rows, templates, hostHome, stateDir, state) {
     var setT = setTemplateArgv(trim(f.name), trim(f.template), templates)
     return setT ? [setT] : null
   }
-  var create = createVmArgv(trim(f.name), trim(f.template), templates)
+  // A share value the form does not show (feature off) never reaches argv.
+  var create = createVmArgv(trim(f.name), trim(f.template), templates, s.shares === true ? f.shares : "", hostHome, stateDir)
   return create ? [create] : null
 }
 

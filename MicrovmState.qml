@@ -156,6 +156,8 @@ Singleton {
     schemaLoaded: root.schemaText !== "",
     serviceQueued: root.pending.service === true,
     pendingSync: root.pendingSync,
+    shares: Model.upstreamFeatures(root.helpText).shares,
+    secrets: Model.upstreamFeatures(root.helpText).secrets,
     servicesRow: root.serviceHeals ? true : root.servicesRow
   })
 

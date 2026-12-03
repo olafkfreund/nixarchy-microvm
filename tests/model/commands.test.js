@@ -294,3 +294,16 @@ test("one name rule for every apps.nix writer (#38)", () => {
     eq(Model.optRemoveArgv(bad), null)
   }
 })
+
+test("createVmArgv appends one --share per share, always with a mode", () => {
+  const H = "/home/user"
+  eq(Model.createVmArgv("t1", "shell", TEMPLATES, "", H, STATE_DIR), ["nixarchy-vm", "create", "t1", "--template", "shell"])
+  eq(Model.createVmArgv("t1", "shell", TEMPLATES, "~/src:/mnt/src", H, STATE_DIR),
+    ["nixarchy-vm", "create", "t1", "--template", "shell", "--share", "/home/user/src:/mnt/src:ro"])
+  const four = Model.createVmArgv("t1", "shell", TEMPLATES, "~/a:/mnt/a ~/b:/mnt/b:rw ~/c:/mnt/c ~/d:/mnt/d:ro", H, STATE_DIR)
+  eq(four.filter(x => x === "--share").length, 4)
+  eq(four[6], "/home/user/a:/mnt/a:ro")
+  eq(four[8], "/home/user/b:/mnt/b:rw")
+  eq(Model.createVmArgv("t1", "shell", TEMPLATES, "~/a:/nix", H, STATE_DIR), null)
+  eq(Model.createVmArgv("t1", "shell", TEMPLATES, "nonsense", H, STATE_DIR), null)
+})
