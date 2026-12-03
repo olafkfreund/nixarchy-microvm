@@ -781,7 +781,7 @@ function isVmName(value, kind) {
   var text = String(value === undefined || value === null ? "" : value)
   return kind === "permanent"
     ? /^[a-z][a-z0-9-]{0,31}$/.test(text)
-    : /^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/.test(text)
+    : /^[a-zA-Z][a-zA-Z0-9_-]{0,39}$/.test(text)
 }
 
 function isTemplate(value, templates) {
@@ -836,9 +836,10 @@ function isHostPath(value) {
 // that actually use ~/.
 function expandHome(path, hostHome) {
   var text = String(path || "")
-  var host = trim(hostHome).replace(/\/+$/, "")
-  if (text.indexOf("~/") !== 0) return text
-  return isHostHome(host) ? host + text.substring(1) : null
+  if (text !== "~" && text.indexOf("~/") !== 0) return text
+  var host = trim(hostHome)
+  if (!isHostHome(host)) return null
+  return text === "~" ? host : host.replace(/\/+$/, "") + text.substring(1)
 }
 
 // The guest side of a share, normalised before it is judged: "/mnt//src/"
@@ -857,9 +858,49 @@ function normalizeGuestPath(value) {
   return "/" + out.join("/")
 }
 
-// What modules/microvm/guest.nix already mounts, and the root itself.
-function isReservedGuest(path) {
+// Keep old machine lines readable under the rules they were written with.
+function isReservedGuestLegacy(path) {
   return path === "/" || path === "/nix" || path.indexOf("/nix/") === 0 || path === "/mnt/host"
+}
+
+var RESERVED_GUEST_PATHS = ["/nix", "/mnt/host", "/mnt/.work", "/mnt/.share", "/proc", "/sys", "/dev", "/run", "/etc"]
+
+// From nixarchy data/microvm-refused-shares.nix at f5659a91.
+var REFUSED_SHARES = {
+  home: ["", ".ssh", ".gnupg", ".config/op", ".password-store"],
+  absolute: ["/run/agenix", "/etc/ssh", "/root"]
+}
+
+function normalizeSharePath(path) {
+  var normalized = String(path || "").replace(/\/{2,}/g, "/")
+  return normalized === "/" ? normalized : normalized.replace(/\/$/, "")
+}
+
+function pathsOverlap(a, b) {
+  return a === b || a === "/" || b === "/" || a.indexOf(b + "/") === 0 || b.indexOf(a + "/") === 0
+}
+
+function isReservedGuest(path) {
+  return RESERVED_GUEST_PATHS.some(function(entry) { return pathsOverlap(path, entry) })
+}
+
+function refusedShare(source, hostHome, stateDir) {
+  var path = normalizeSharePath(expandHome(source, hostHome))
+  var home = normalizeSharePath(trim(hostHome))
+  var state = normalizeSharePath(stateDir)
+  var protectedPaths = REFUSED_SHARES.absolute.slice()
+  if (state.charAt(0) === "/") protectedPaths.push(state)
+  if (home.charAt(0) === "/") {
+    for (var i = 0; i < REFUSED_SHARES.home.length; i++) {
+      var suffix = REFUSED_SHARES.home[i]
+      if (suffix) protectedPaths.push(normalizeSharePath(home + "/" + suffix))
+      else if (path === home) return "share source is your home directory"
+    }
+  }
+  for (var p = 0; p < protectedPaths.length; p++) {
+    if (pathsOverlap(path, protectedPaths[p])) return "share source overlaps " + protectedPaths[p]
+  }
+  return ""
 }
 
 var BUILTIN_TAGS = ["ro-store", "hostdir"]
@@ -869,24 +910,28 @@ function tokens(value) {
   return text ? text.split(/\s+/) : []
 }
 
-// "host:guest host2:guest2" → [{source, mountPoint}] with ~ expanded and the
-// guest path canonical, or null with the first reason in `error`.
-function parseShares(value, hostHome) {
+// Each host:guest[:ro|:rw] token expands ~ and normalises the guest path.
+function parseShares(value, hostHome, kind, stateDir) {
   var list = tokens(value)
+  if (kind === "disposable" && list.length > 4) return { error: "At most 4 shares for a disposable VM" }
   var out = []
   var guests = Object.create(null)
   for (var i = 0; i < list.length; i++) {
     var parts = list[i].split(":")
-    if (parts.length !== 2) return { error: "Each share is host:guest" }
-    if (!isHostPath(parts[0])) return { error: "Host paths are absolute or ~/…, using " + PATH_CHARS + ", with no . or .. segments" }
+    if (parts.length < 2 || parts.length > 3 || (parts.length === 3 && parts[2] !== "ro" && parts[2] !== "rw"))
+      return { error: "Each share is host:guest, optionally ending in :ro or :rw" }
+    if (parts[0] !== "~" && !isHostPath(parts[0])) return { error: "Host paths are absolute or ~/…, using " + PATH_CHARS + ", with no . or .. segments" }
     var guest = normalizeGuestPath(parts[1])
     if (!guest) return { error: "Guest paths are absolute, with no . or .. segments" }
+    if (kind === "disposable" && guest.indexOf("+") !== -1) return { error: "Disposable guest paths cannot contain +" }
     if (isReservedGuest(guest)) return { error: guest + " is already used inside the guest" }
     if (Object.prototype.hasOwnProperty.call(guests, guest)) return { error: "Two shares mount at " + guest }
     guests[guest] = true
     var source = expandHome(parts[0], hostHome)
     if (source === null) return { error: "HOME is not a plain absolute path, so ~/ cannot be expanded; write the path in full" }
-    out.push({ source: source, mountPoint: guest })
+    var refusal = refusedShare(source, hostHome, stateDir)
+    if (refusal) return { error: refusal }
+    out.push({ source: source, mountPoint: guest, readOnly: parts[2] !== "rw" })
   }
   return { shares: out }
 }
@@ -977,7 +1022,7 @@ function formFromRow(row) {
 
 // {ok, errors: {field: text}, warnings: {field: text}}. An error blocks the
 // submit; a warning is shown and allowed.
-function validateForm(form, rows, templates, hostHome) {
+function validateForm(form, rows, templates, hostHome, stateDir, features) {
   var f = form || {}
   var errors = {}
   var warnings = {}
@@ -992,7 +1037,7 @@ function validateForm(form, rows, templates, hostHome) {
     : isVmName(name, kind))) {
     errors.name = kind === "permanent"
       ? "Lower-case letters, digits and -, starting with a letter, at most 32"
-      : "Letters, digits, _ and -, starting with a letter, at most 64"
+      : "Letters, digits, _ and -, starting with a letter, at most 40"
   } else if (f.editing !== true) {
     // A machine removed but not yet applied has no line, so its name is free again.
     var existing = rowByName(rows, kind, name)
@@ -1019,14 +1064,10 @@ function validateForm(form, rows, templates, hostHome) {
     }
     if (trim(f.sshKey) && !isSshKey(f.sshKey)) errors.sshKey = "Pick a key from ~/.ssh, or paste a public key line"
     if (trim(f.sshPort) && !trim(f.sshKey)) warnings.sshKey = "The guest's dev user has no password: without a key the port reaches a daemon nobody can log into"
-    var shares = parseShares(f.shares, hostHome)
+  }
+  if (kind === "permanent" || (features && features.shares && f.editing !== true)) {
+    var shares = parseShares(f.shares, hostHome, kind, stateDir)
     if (shares.error) errors.shares = shares.error
-    else {
-      var host = trim(hostHome).replace(/\/+$/, "")
-      for (var i = 0; i < shares.shares.length; i++) {
-        if (host && shares.shares[i].source === host) warnings.shares = "Sharing your whole home directory with the guest"
-      }
-    }
   }
 
   var ok = true
@@ -1069,10 +1110,10 @@ function nixString(value) {
 }
 
 // The line's value, or null when validateForm says no.
-function machineSnippet(form, rows, templates, hostHome) {
+function machineSnippet(form, rows, templates, hostHome, stateDir) {
   var f = form || {}
-  if (f.kind !== "permanent" || !validateForm(f, rows, templates, hostHome).ok) return null
-  var shares = parseShares(f.shares, hostHome).shares
+  if (f.kind !== "permanent" || !validateForm(f, rows, templates, hostHome, stateDir).ok) return null
+  var shares = parseShares(f.shares, hostHome, f.kind, stateDir).shares
   var tags = shareTags(shares)
   var parts = [
     "template = " + nixString(trim(f.template)) + ";",
@@ -1119,7 +1160,7 @@ function parseMachineSnippet(text) {
   var s
   while ((s = SHARE_RE.exec(m[6])) !== null) {
     var guest = normalizeGuestPath(s[2])
-    if (!isPath(s[1]) || s[1].charAt(0) !== "/" || !guest || guest !== s[2] || isReservedGuest(guest)) return null
+    if (!isPath(s[1]) || s[1].charAt(0) !== "/" || !guest || guest !== s[2] || isReservedGuestLegacy(guest)) return null
     // Wider than the emitter's own class on purpose: a line an earlier version
     // wrote with a "+" or an over-long tag must stay readable, so it stays
     // editable. Tags are discarded on read and re-derived on write, so this is
@@ -1395,13 +1436,13 @@ function copyArgv(name) {
 // The queued commands for a submitted form: one for a disposable VM, two for
 // a new permanent one (the service row, then its line), one for an edit.
 // Null when the form is invalid or the required upstream is unavailable.
-function submitArgvs(form, rows, templates, hostHome, state) {
+function submitArgvs(form, rows, templates, hostHome, stateDir, state) {
   var f = form || {}
   var s = state || {}
   if (!s.upstreamOk) return null
   if (f.kind === "permanent") {
     if (permanentBlocked(f, s)) return null
-    var snippet = machineSnippet(f, rows, templates, hostHome)
+    var snippet = machineSnippet(f, rows, templates, hostHome, stateDir)
     if (!snippet || !s.pkgScript) return null
     if (f.editing === true) {
       var replace = optReplaceArgv(s.pkgScript, trim(f.name), snippet)
@@ -1410,7 +1451,7 @@ function submitArgvs(form, rows, templates, hostHome, state) {
     var set = optSetArgv(s.pkgScript, trim(f.name), snippet)
     return set ? [serviceEnableArgv(), set] : null
   }
-  if (!validateForm(f, rows, templates, hostHome).ok) return null
+  if (!validateForm(f, rows, templates, hostHome, stateDir, s).ok) return null
   if (f.editing === true) {
     var setT = setTemplateArgv(trim(f.name), trim(f.template), templates)
     return setT ? [setT] : null
@@ -1940,7 +1981,8 @@ function applyAgentReply(reply, form) {
       var bad = false
       for (var i = 0; i < v.length; i++) {
         var s = v[i]
-        if (!s || typeof s.source !== "string" || typeof s.mountPoint !== "string") { bad = true; break }
+        if (!s || typeof s.source !== "string" || typeof s.mountPoint !== "string"
+            || /[:\s]/.test(s.source) || /[:\s]/.test(s.mountPoint)) { bad = true; break }
         pairs.push(sanitize(s.source, 4096) + ":" + sanitize(s.mountPoint, 4096))
       }
       if (bad) rejected.push(key)

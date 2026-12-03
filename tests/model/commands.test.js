@@ -1,6 +1,7 @@
 const { test, eq, ok, Model, TEMPLATES, LIST_JSON, UNITS_JSON, APPS_NIX, PENDING_JSON } = require("../harness.js")
 
 const PKG = "/home/user/.config/omarchy/plugins/nixarchy.pkg/bin/nixarchy-pkg"
+const STATE_DIR = "/home/user/.local/state/nixarchy/microvm"
 const rows = Model.rowsFor(Model.disposableRows(Model.parseVmList(LIST_JSON))
   .concat(Model.permanentRows(Model.parseUnits(UNITS_JSON), Model.parseMachineLines(APPS_NIX), Model.parsePending(PENDING_JSON))))
 const row = (kind, name) => Model.rowByName(rows, kind, name)
@@ -87,28 +88,28 @@ test("sshArgv names the picked key's private half, and only a matching, safe .pu
 test("submitArgvs: create is one command, a new permanent VM is the service row then its line", () => {
   const HOME = "/home/user"
   const d = Object.assign(Model.emptyForm("disposable"), { name: "t1", template: "python" })
-  eq(Model.submitArgvs(d, rows, TEMPLATES, HOME, NONE), [["nixarchy-vm", "create", "t1", "--template", "python"]])
+  eq(Model.submitArgvs(d, rows, TEMPLATES, HOME, STATE_DIR, NONE), [["nixarchy-vm", "create", "t1", "--template", "python"]])
   const p = Object.assign(Model.emptyForm("permanent"), { name: "p9" })
-  const argvs = Model.submitArgvs(p, rows, TEMPLATES, HOME, ALL)
+  const argvs = Model.submitArgvs(p, rows, TEMPLATES, HOME, STATE_DIR, ALL)
   eq(argvs[0], ["nixarchy-service-enable", "microvm"])
   eq(argvs[1].slice(0, 4), [PKG, "opt", "set", "programs.nixarchy.services.microvm.machines.p9"])
-  eq(argvs[1][4], Model.machineSnippet(p, rows, TEMPLATES, HOME))
-  eq(Model.submitArgvs(p, rows, TEMPLATES, HOME, { upstreamOk: true }), null)    // no nixarchy.pkg
-  eq(Model.submitArgvs(Object.assign({}, p, { name: "$(id)" }), rows, TEMPLATES, HOME, ALL), null)
-  eq(Model.submitArgvs(d, rows, TEMPLATES, HOME, {}), null)                       // upstream still being checked
+  eq(argvs[1][4], Model.machineSnippet(p, rows, TEMPLATES, HOME, STATE_DIR))
+  eq(Model.submitArgvs(p, rows, TEMPLATES, HOME, STATE_DIR, { upstreamOk: true }), null)    // no nixarchy.pkg
+  eq(Model.submitArgvs(Object.assign({}, p, { name: "$(id)" }), rows, TEMPLATES, HOME, STATE_DIR, ALL), null)
+  eq(Model.submitArgvs(d, rows, TEMPLATES, HOME, STATE_DIR, {}), null)                       // upstream still being checked
 })
 
 test("submitArgvs: edits need the upstream verdict and pkg for permanent VMs", () => {
   const HOME = "/home/user"
   const pe = Object.assign(Model.formFromRow(row("permanent", "p1")), { memory: "2048" })
-  eq(Model.submitArgvs(pe, rows, TEMPLATES, HOME, NONE), null)
-  const replace = Model.submitArgvs(pe, rows, TEMPLATES, HOME, ALL)
+  eq(Model.submitArgvs(pe, rows, TEMPLATES, HOME, STATE_DIR, NONE), null)
+  const replace = Model.submitArgvs(pe, rows, TEMPLATES, HOME, STATE_DIR, ALL)
   eq(replace.length, 1)
   eq(replace[0].slice(0, 4), [PKG, "opt", "replace", "programs.nixarchy.services.microvm.machines.p1"])
   ok(replace[0][4].indexOf("memory = 2048;") !== -1)
   const de = Object.assign(Model.formFromRow(row("disposable", "alice")), { template: "python" })
-  eq(Model.submitArgvs(de, rows, TEMPLATES, HOME, NONE), [["nixarchy-vm", "set-template", "alice", "python"]])
-  eq(Model.submitArgvs(de, rows, TEMPLATES, HOME, ALL), [["nixarchy-vm", "set-template", "alice", "python"]])
+  eq(Model.submitArgvs(de, rows, TEMPLATES, HOME, STATE_DIR, NONE), [["nixarchy-vm", "set-template", "alice", "python"]])
+  eq(Model.submitArgvs(de, rows, TEMPLATES, HOME, STATE_DIR, ALL), [["nixarchy-vm", "set-template", "alice", "python"]])
 })
 
 test("actionsFor, disposable: running has console; stopped has start and edit", () => {
@@ -232,8 +233,8 @@ test("permanentBlocked: a new permanent VM waits for the services row (#6)", () 
   eq(Model.permanentBlocked(p, NONE), "")              // not known yet: as before
   eq(Model.permanentBlocked(d, missing), "")
   eq(Model.permanentBlocked(pe, Object.assign({}, ALL, { servicesRow: false })), "")   // an edit needs no row
-  eq(Model.submitArgvs(p, rows, TEMPLATES, HOME, missing), null)
-  ok(Model.submitArgvs(pe, rows, TEMPLATES, HOME, Object.assign({}, ALL, { servicesRow: false })))
+  eq(Model.submitArgvs(p, rows, TEMPLATES, HOME, STATE_DIR, missing), null)
+  ok(Model.submitArgvs(pe, rows, TEMPLATES, HOME, STATE_DIR, Object.assign({}, ALL, { servicesRow: false })))
 })
 
 test("reviewCommandLines shows the whole command (#25)", () => {

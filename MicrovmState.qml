@@ -390,7 +390,7 @@ Singleton {
 
   function submit(form, owner) {
     if (!root.featureState.upstreamOk) { root.lastError = root.upstreamError || "checking nixarchy…"; return false }
-    var argvs = Model.submitArgvs(form, root.allRows, root.templates, root.home, root.featureState)
+    var argvs = Model.submitArgvs(form, root.allRows, root.templates, root.home, root.vmStateDir, root.featureState)
     if (!argvs) { root.lastError = Model.permanentBlocked(form, root.featureState) || "Nothing was written: the form or a needed feature is missing"; return false }
     var key = Model.rowKey(form.kind, form.name)
     var name = Model.startAfterCreate(form)

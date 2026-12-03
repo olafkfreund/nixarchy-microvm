@@ -209,8 +209,8 @@ FocusScope {
 
   // A permanent form, valid: show the exact line and the commands first.
   property var reviewForm: null
-  readonly property string reviewSnippet: reviewForm ? (Model.machineSnippet(reviewForm, MicrovmState.allRows, MicrovmState.templates, MicrovmState.home) || "") : ""
-  readonly property var reviewArgvs: reviewForm ? (Model.submitArgvs(reviewForm, MicrovmState.allRows, MicrovmState.templates, MicrovmState.home, root.features) || []) : []
+  readonly property string reviewSnippet: reviewForm ? (Model.machineSnippet(reviewForm, MicrovmState.allRows, MicrovmState.templates, MicrovmState.home, MicrovmState.vmStateDir) || "") : ""
+  readonly property var reviewArgvs: reviewForm ? (Model.submitArgvs(reviewForm, MicrovmState.allRows, MicrovmState.templates, MicrovmState.home, MicrovmState.vmStateDir, root.features) || []) : []
 
   function openReview(form) {
     root.reviewForm = form
