@@ -260,6 +260,10 @@ is the check that keeps this paragraph honest.
   stream or the log.
 - **Nothing polls while every surface is closed.** The bar's slow poll for the
   glyph and a stop-and-delete in progress (at most 90 s) are the only exceptions.
+  Notifications ride those existing reads and the exit of an operation already
+  running; they add no timer and no poll.
+- **Notification text is a VM name and a fixed phrase.** *(by hand)* Never
+  command output, stderr or a log line (`Model.notifyArgv`).
 - **Logic goes in `Model.js`, with a Node test.** Keep QML to drawing and wiring.
 - **A user-visible change updates `docs/usage.md` and the README in the same PR.**
   *(by hand)* The README holds the key tables; `docs/usage.md` points at them
