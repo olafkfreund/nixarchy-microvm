@@ -244,6 +244,15 @@ work the same as on a permanent VM.
    row then shows `🔑 NAME` (names only).
 4. `C` on **Source** clears every secret of that VM.
 
+### Signing-agent forwarding
+
+On a stopped disposable VM, press `f` and choose the host SSH or GPG agent
+for that launch. Both choices start unchecked. Select **Start** to grant
+signing access while the VM is running. The row shows active forwarding
+from the host. Use a trusted guest and stop it when the access is no longer
+needed. Ordinary starts and restarts start without forwarding. Older CLIs
+keep the ordinary start actions.
+
 ### From a preset
 
 Presets are JSON files in `~/.config/nixarchy/microvm/presets/`; the
