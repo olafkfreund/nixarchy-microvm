@@ -62,14 +62,15 @@ does all of the following, and the plugin only reaches it:
    - The parser accepts an optional `readOnly = true|false;`.
    - Old lines read as read-only.
 4. **`:rw` is only ever the user's own edit.**
-   - **Deviation from spec section 4**, found while planning: `applyAgentReply`
-     takes shares as `{source, mountPoint}` objects (`Model.js:1937-1946`),
-     which cannot carry a mode, so an agent or preset share is already
-     read-only.
-   - A source that smuggles `:rw` produces a three-colon token, which
-     `parseShares` refuses.
-   - So no rewrite and no note are added; a test pins this instead. The spec
-     gets a dated note in the same commit as step 3.
+   - `applyAgentReply` refuses the whole `shares` key (it goes into
+     `rejected`) when any `source` or `mountPoint` contains `:` or whitespace.
+     Neither is a legal path character (`PATH_CHARS`), so nothing valid is
+     lost, and an agent or preset share can only ever be read-only.
+   - **Deviation from spec section 4:** the spec rewrote the token and showed
+     a note; refusing is simpler and closes the same hole. Codex showed that
+     `{source:"/srv", mountPoint:"/work:rw"}` becomes `/srv:/work:rw` today
+     (`Model.js:1944`).
+   - This lands in step 1, in the same commit that starts accepting `:rw`.
 5. **Secrets are reached only through upstream.**
    - 1Password and file imports pass a reference, not a value.
    - "Typed" opens a terminal running `--stdin`.
@@ -79,6 +80,79 @@ does all of the following, and the plugin only reaches it:
 7. **Detected, not assumed.** `upstreamFeatures(help)` returns
    `{shares, secrets}`. With both off, the plugin behaves exactly as today.
 8. **The disposable name limit becomes 40.**
+
+## Revisions after Codex's plan review (2026-12-03)
+
+Codex (via herdr `review`; model not reported) reviewed the draft. I checked
+each finding against the code. They supersede the step text below where they
+differ.
+
+1. **Blocker, confirmed: an agent or preset could ask for `:rw`.** Fixed as
+   decision 4, in step 1.
+2. **High, confirmed: the regex capture shift.**
+   - The step 2 change to `SNIPPET_RE` must be a non-capturing
+     `(?: readOnly = (?:true|false);)?`, so the SSH key stays `m[7]`. Only
+     `SHARE_RE` captures the mode.
+   - Reading keeps today's reserved-guest set
+     (`isReservedGuestLegacy`: `/`, `/nix`, `/nix/…`, `/mnt/host`), so a line
+     written before, such as `/srv:/etc/data`, stays readable and editable.
+     The enlarged set applies only to what the form writes. That moves into
+     step 1, with a test.
+   - Step 2 tests a mixed-mode line **with a key** through
+     `parseMachineLines`, plus an unknown share attribute giving
+     `managed-unsupported`.
+3. **High, confirmed: the visibility matrix.** Step 3 specifies all of it:
+
+   | Case | Shares field | Submit |
+   | --- | --- | --- |
+   | Fresh disposable create, feature on | Shown, not under Advanced | `--share` per share |
+   | Fresh disposable create, feature off | Hidden | Ignores `form.shares`, so an agent, preset or kind-switch value never reaches argv |
+   | Disposable template edit | Hidden | `set-template` only |
+   | Permanent, either host | As today, under Advanced | Writes `readOnly = false;` only with the feature on; `:rw` with it off is a field error "this nixarchy has no read-write shares; update nixarchy" |
+
+   The Shares hint lives in `FORM_FIELDS` (`Model.js:1173`), not in
+   `CreateForm.qml`.
+4. **High, confirmed: the secret error channel.** The action Process keeps
+   stdout and stderr, and `processFailure` can surface either
+   (`MicrovmState.qml:904-931`). For the secret verbs (`importing secret`,
+   `clearing secrets`), step 5 passes empty stdout and stderr to
+   `processFailure` and shows a fixed text: "secret import failed (exit N);
+   run nixarchy vm secret import in a terminal to see why". A test feeds a
+   sentinel on both streams and asserts it never reaches the result.
+5. **Medium: restart.**
+   - Step 4 clears the log and opens the log view from the surface that
+     pressed `r`, as `start` does.
+   - A VM missing from the list during a restart wait ends with "t1
+     disappeared; it was not restarted", not a stream. That gives
+     `isStopped`'s "absent counts as stopped" a separate outcome for
+     `then:"stream"`.
+   - Tests cover a stale list (the generation check), a missing row, and a
+     second mutation refused during the stream. The deadline and a manual `X`
+     keep distinct texts.
+6. **Medium: secret names on the drawing surfaces.**
+   - `VmList`'s `ROW_FIELDS` (`Model.js:493`) gains `secretsText` and
+     `sharesText`, display strings projected from the row, because
+     `rowRecord` turns arrays into strings.
+   - `t` joins the printable-key whitelist and `dispatch` in
+     `MicrovmView.qml` (`:272`, `:389`).
+   - The secrets form binds to the row key it opened for.
+   - Tests check that a names-only change after import and clear updates the
+     record.
+7. **Medium: canonical paths in the refusals.**
+   - `refusedShare` compares normalised paths: repeated and trailing slashes
+     collapsed, `~` expanded.
+   - Tests cover `/etc//ssh/` (refused), `/etc/ssh-extra` (allowed) and
+     `~/src` (allowed).
+   - The real state directory (`MicrovmState.qml:29`) is threaded through
+     validation, review and submit.
+   - Disposable guest paths also refuse `+`, as upstream `check_guest_path`
+     does; permanent ones keep accepting it. There is a test for each kind.
+8. **Low.**
+   - `commands.test.js` (`logsArgv`, action lists) is updated in step 4.
+   - The fixture needs no flake edit.
+   - The name error text says "at most 40" for a new disposable VM.
+   - The live teardown is `nixarchy vm rm t1`, then `nixarchy vm rm t2`, each
+     after its stop, with both confirmed gone.
 
 ## Steps
 
