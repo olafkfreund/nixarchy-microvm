@@ -384,3 +384,24 @@ test("the Shares field: visibility matrix and submit for a disposable create", (
   eq(Model.submitArgvs(create, [], TEMPLATES, H, S, on)[0].slice(-2), ["--share", "/home/u/src:/mnt/src:ro"])
   eq(Model.submitArgvs(create, [], TEMPLATES, H, S, off), [["nixarchy-vm", "create", "t1", "--template", "shell"]])
 })
+
+test("suggestName fills the first disposable gap and respects the name limit", () => {
+  const rows = [
+    { kind: "disposable", name: "shell-1" },
+    { kind: "disposable", name: "shell-3" },
+    { kind: "permanent", name: "shell-2" }
+  ]
+  eq(Model.suggestName("shell", rows), "shell-2")
+  eq(Model.suggestName("shell", { ...rows, length: rows.length }), "shell-2")
+  eq(Model.suggestName("python", rows), "python-1")
+  eq(Model.suggestName("a".repeat(38), []), "a".repeat(38) + "-1")
+  eq(Model.suggestName("a".repeat(39), []), "")
+  eq(Model.suggestName("bad template", []), "")
+  eq(Model.suggestName(undefined, []), "")
+})
+
+test("followSuggestion updates the old suggestion and keeps a user-entered name", () => {
+  const rows = [{ kind: "disposable", name: "python-1" }]
+  eq(Model.followSuggestion({ template: "python", name: "shell-1" }, "shell-1", rows), "python-2")
+  eq(Model.followSuggestion({ template: "python", name: "my-vm" }, "shell-1", rows), "my-vm")
+})

@@ -582,7 +582,7 @@ Singleton {
 
   function console_(row) {
     if (!Model.actionFor(row, root.featureState, "console")) return false
-    return detach(row.kind === "permanent" ? Model.sshArgv(row.sshPort, row.sshKey, root.sshKeys, root.home) : Model.consoleArgv(row.name))
+    return detach(row.kind === "permanent" ? Model.sshArgv(row.sshPort, row.sshKey, root.sshKeys, root.home, row.name) : Model.consoleArgv(row.name))
   }
 
   function logs(row) {

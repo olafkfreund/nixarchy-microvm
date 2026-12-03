@@ -1,5 +1,12 @@
 const { test, eq, Model } = require("../harness.js")
 
+test("timeoutNotice names only a stop-and-delete wait", () => {
+  eq(Model.timeoutNotice({ kind: "wait", then: "rm", name: "t1" }), { kind: "deleteTimeout", name: "t1" })
+  eq(Model.timeoutNotice({ kind: "wait", then: "stream", name: "t1" }), null)
+  eq(Model.timeoutNotice({ kind: "rm", name: "t1" }), null)
+  eq(Model.timeoutNotice(null), null)
+})
+
 test("continueAfter routes process exits and holds the terminal phase", () => {
   const exit = { type: "exit", ok: true, phase: "create" }
   eq(Model.continueAfter(null, exit), { do: "done", next: null })

@@ -1,6 +1,6 @@
 const fs = require("fs")
 const path = require("path")
-const { test, ok, Model } = require("../harness.js")
+const { test, eq, ok, Model } = require("../harness.js")
 
 // A drift alarm, not a proof. It scans the QML for keys the code binds and
 // asserts each has a SHORTCUTS entry, so the four omissions this issue fixed
@@ -67,6 +67,13 @@ test("v switches the overview and is on the sheet (#53)", () => {
   const src = fs.readFileSync(path.join(ROOT, "MicrovmView.qml"), "utf8")
   ok(src.includes('key === "v"'), "MicrovmView.qml does not bind v")
   ok(Model.SHORTCUTS.some(s => s.keys.split(/\s+/).includes("v")), "the sheet lost: v")
+})
+
+test("the sheet describes Enter on a stopped VM and the preset shortcut", () => {
+  eq(Model.SHORTCUTS.find(s => s.group === "VM" && s.keys === "enter  e").text,
+    "Open the console; on a stopped disposable VM, start it first")
+  eq(Model.SHORTCUTS.find(s => s.group === "All VMs" && s.keys === "p").text,
+    "Then 1-9: create from that preset")
 })
 
 test("presets: digits and the empty-state count are wired (#55)", () => {

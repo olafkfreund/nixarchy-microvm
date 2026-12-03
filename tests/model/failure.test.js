@@ -2,6 +2,32 @@ const { test, eq, ok, Model } = require("../harness.js")
 
 const PKG = "/home/user/.config/omarchy/plugins/nixarchy.pkg/bin/nixarchy-pkg"
 
+test("notifyArgv uses fixed text, critical failures and an optional start action", () => {
+  const start = ["notify-send", "-a", "MicroVMs"]
+  const critical = start.concat(["-u", "critical"])
+  const started = { kind: "started", name: "t1", stdout: "command output" }
+  eq(Model.notifyArgv(started, true), start.concat(["--wait", "-A", "console=Open console", "t1 is running"]))
+  eq(Model.notifyArgv(started, false), start.concat(["t1 is running"]))
+  eq(Model.notifyArgv({ kind: "startFailed", name: "t1", code: 3, stderr: "command output" }, true),
+    critical.concat(["t1 failed to start (exit 3)"]))
+  eq(Model.notifyArgv({ kind: "startFailed", name: "t1", code: "command output" }, true),
+    critical.concat(["t1 failed to start (exit ?)"]))
+  eq(Model.notifyArgv({ kind: "deleteTimeout", name: "t1" }, true),
+    critical.concat(["t1 did not stop within 90 s; nothing was deleted"]))
+  eq(Model.notifyArgv({ kind: "unitFailed", name: "p1" }, true), critical.concat(["p1 failed"]))
+  eq(Model.notifyArgv({ kind: "started", name: "--help" }, true), null)
+  eq(Model.notifyArgv({ kind: "unknown", name: "t1" }, true), null)
+})
+
+test("newlyFailed only reports transitions after a successful baseline read", () => {
+  const before = [{ name: "p1", active: "active" }, { name: "p2", active: "failed" }]
+  const after = [{ name: "p1", active: "failed" }, { name: "p2", active: "failed" }]
+  eq(Model.newlyFailed(null, null), [])
+  eq(Model.newlyFailed(null, after), [])
+  eq(Model.newlyFailed(before, after), ["p1"])
+  eq(Model.newlyFailed(after, after), [])
+})
+
 test("commandName names the command a user would recognise (#23)", () => {
   eq(Model.commandName(["systemctl", "start", "microvm@p1.service"]), "systemctl")
   eq(Model.commandName(["/run/current-system/sw/bin/systemctl"]), "systemctl")
