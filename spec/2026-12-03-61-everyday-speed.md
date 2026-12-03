@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 61
 intent: intent/2026-12-03-61-everyday-speed.md
 ---
