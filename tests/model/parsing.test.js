@@ -27,7 +27,7 @@ test("parseVmList returns [] for no VMs, garbage, and rows it cannot act on", ()
   eq(Model.parseVmList('{"name":"x"}'), [])
   eq(Model.parseVmList("  bad name        template=shell      stopped\n"), [])
   eq(Model.parseVmList(JSON.stringify([{ name: "a;b", template: "shell", running: false }])), [])
-  eq(Model.parseVmList(JSON.stringify([{ name: "ok", template: "$(id)", running: "yes" }])), [{ name: "ok", template: "?", running: false, dir: "", shares: [], secrets: [] }])
+  eq(Model.parseVmList(JSON.stringify([{ name: "ok", template: "$(id)", running: "yes" }])), [{ name: "ok", template: "?", running: false, dir: "", shares: [], secrets: [], forwarding: [] }])
 })
 
 test("parseTemplates reads JSON only", () => {
