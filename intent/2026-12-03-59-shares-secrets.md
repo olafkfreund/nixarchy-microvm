@@ -113,17 +113,15 @@ What is wrong in the plugin today:
   agent-settable.
 - **One mutation at a time.** Restart and secret changes take the lock.
 
-## Open questions
+## Decisions (owner, 2026-12-03, on the recommendations)
 
-1. **Read-write from an agent or preset.** Should the agent or a preset be able
-   to ask for `:rw`? Or is `:rw` always the user's own edit in the form? I
-   recommend the user's own edit.
-2. **The refusal list.** Copy it with a check against upstream, or read it at
-   runtime, for example from `nixarchy vm` help or JSON, which would need a
-   small upstream change?
-3. **A note for upgraded permanent VMs.** Should the list mark permanent VMs
-   whose shares turned read-only with nixarchy#2025, or is a line in the docs
-   enough?
-4. **Stdin import.** Is a "copy the command" action (`y` on the secrets mode)
-   enough for importing from stdin, or should the plugin open a terminal
-   running `nixarchy vm secret import VM NAME --stdin`?
+1. **Read-write is only ever the user's own edit.** An agent reply or a preset
+   can fill a share, which is then read-only. `:rw` must be typed in the form.
+2. **The refusal list is copied into `Model.js`.** A Node test pins it to
+   upstream's file as of nixarchy `62b88c7e`. Upstream still refuses at create,
+   so if the list drifts, the error shows in the terminal rather than the form.
+3. **Upgraded permanent VMs get a line in the docs.** The list does not mark
+   them.
+4. **Stdin import opens a terminal** running
+   `nixarchy-vm secret import VM NAME --stdin`. The value is typed there and
+   never passes through the plugin.
