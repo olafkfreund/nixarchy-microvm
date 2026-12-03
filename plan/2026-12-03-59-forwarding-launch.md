@@ -19,6 +19,7 @@ files:
   - tests/model/**
   - README.md
   - docs/usage.md
+  - docs/upstream.md
 dependencies: []
 ---
 
@@ -26,9 +27,9 @@ dependencies: []
 
 ## Steps
 
-1. Extend `Model.js` where `upstreamFeatures`, `parseVmList`, `disposableRows`, `actionsFor` and `runDetachArgv` already own these contracts. Probe `run --help` on its own. Accept only exact supported flags and known distinct lane names. Keep active lanes on running disposable rows and project one readable label through `ROW_FIELDS`. Preserve identical default argv. Add isolated tests for old and partial capabilities, exact flags before the name, no duplicate or malformed lanes, and an opt-in action only for stopped disposable VMs. Deps: none for preview. Traps: create help cannot tell whether run supports forwarding. Use no inferred authority from list output.
-2. In `MicrovmState.qml`, keep the new help probe independent of existing create capability state. Extend only the explicit start action to pass supported choices to the model. In `MicrovmView.qml`, open a human-only forwarding pane initialized unchecked each time and cancel without starting. Check the current stopped disposable row and capability before starting, through the singleton's existing mutation gate. Normal Start, Enter, restart, create, presets and agent replies keep their existing behavior. Show the model label in both row styles in `VmList.qml`. Deps: 1. Traps: no saved choices, no auto-confirm, and no daemon or socket references in QML. Verify cancel and reopening through a fixture and inspect the actual options pane in an isolated test session.
-3. Describe per-launch choices and active indicators in the README and usage guide. Run `node tests/run.js`, `nix flake check` and a packaged plugin validation. Before publishing, confirm the exact upstream #2027 commit has merged and read back the two help flags and actual list shape using that package. Keep #59 open for the owner and batch stop features. Deps: 2 and upstream #2027. Traps: the UI must remain usable with the older CLI even after the plugin is released.
+1. Extend `Model.js` where `upstreamFeatures`, `parseVmList`, `disposableRows`, `actionsFor` and `runDetachArgv` already own these contracts. Reuse `nixarchy-vm help` and parse only the anchored `nixarchy vm run` usage line, so old CLIs do not receive a subcommand argument they could treat as a VM name. The provisional syntax is `nixarchy-vm run --detach [--ssh-agent] [--gpg-agent] <name>` and the JSON field is `forwarding: string[]`, lanes ordered `ssh`, then `gpg`. Accept only exact supported flag tokens and known distinct lane names. Add static fixture help and JSON reflecting that draft contract. Add `f` and the `startForwarding` verb to the existing action/shortcut table and separate `runForwardingArgv` from `runDetachArgv`. Keep active lanes only when the JSON running field is true. Project `forwardingText` through `ROW_FIELDS` with an empty permanent-row default. Leave status IPC unchanged. Preserve identical default argv. Add isolated tests for old and partial capabilities, exact flags before the name, no duplicate or malformed lanes, and an opt-in action only for stopped disposable VMs. Deps: none for preview. Traps: flags printed outside the run line do not grant the capability. Use no inferred authority from list output.
+2. In `MicrovmState.qml`, gate forwarding on the successful result of the current help Process without affecting the older baseline verdict. Add a separate `startForwarding` method with its own `allowed` check. Keep `start` and the continuation unchanged. In `MicrovmView.qml`, open a human-only forwarding pane initialized unchecked each time and cancel without starting. Show only supported lanes. Space toggles focused lanes; only the explicit Start button confirms. A confirmation with neither lane selected never starts a VM. Clear choices on Esc, mode exit, reset and surface closure. Re-read the row by key on confirmation and check its current stopped state and available capabilities through the singleton mutation gate. Dispatch `f` through the existing row-key path. Normal Start, Enter, restart, create, presets and agent replies keep their existing behavior. Join the new label with shares and secrets in both `VmList.qml` row styles. Deps: 1. Traps: no saved choices, no auto-confirm, and no daemon or socket references in QML. Verify cancel and reopening through a fixture and inspect the actual options pane with a stopped disposable VM in an isolated test session. Mock launch arguments or use synthetic agents only.
+3. Document `f`, per-launch choices and active indicators in the README and usage guide. State that restart performs a fresh ordinary launch, and record the help contract in docs/upstream.md. Run `node tests/run.js`, `nix flake check` and a packaged plugin validation. Before publishing, confirm the exact upstream #2027 commit has merged and read back the two help flags and actual list shape using that package. If the landed contract differs, revise the plan and fixture together before publishing. Keep #59 open for the owner and batch stop features. Deps: 2 and upstream #2027. Traps: the UI must remain usable with the older CLI even after the plugin is released.
 
 ## Rollback
 
@@ -36,3 +37,17 @@ Revert this plugin change. The upstream VM lifecycle and current signing
 authorization still belong to `nixarchy-vm`.
 
 ## Evidence
+
+- 1: The checked #2027 draft has both flags in the global `nixarchy-vm help` run usage line. Plugin main already calls the safe global help verb for its baseline support checks.
+
+## Review triage
+
+- claude r1: 8 findings
+- claude r1 F1 Missing exact provisional flags and field => fixed (the documented contract and fixture in Step 1)
+- claude r1 F2 Extending Start could grant forwarding through Enter => fixed (separate verb, action, start method and argv)
+- claude r1 F3 Subcommand help can be unsafe or missing on older versions => fixed (reuse the existing global help operation and limit detection to the literal run usage)
+- claude r1 F4 Consent empty, cancellation and transition rules were unspecified => fixed (explicit button and state checks in Step 2)
+- claude r1 F5 Restart semantics omitted => fixed (retain plain restart and document it)
+- claude r1 F6 Row projection and status IPC needed explicit boundaries => fixed (Steps 1 and 2)
+- claude r1 F7 The provisional fixture needed a publish-time revision guard => fixed (Step 3)
+- claude r1 F8 Missing upstream docs and safe fixture instructions => fixed (Steps 2 and 3)
