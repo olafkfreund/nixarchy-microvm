@@ -35,6 +35,8 @@ and `nixarchy-apply`, which rebuilds your system.
 - **`timeout`**, **`find`** and **`cat`**, to read presets.
 - **`omarchy-launch-tui`**, **`omarchy-launch-floating-terminal-with-presentation`**
   and **`wl-copy`**: Omarchy ships all three.
+- **`notify-send`** for notifications and **`hyprctl`** to focus a console
+  that is already open.
 - **nixarchy.pkg**, with `opt replace` (nixarchy-pkg#19, shipped 2026-09-19),
   for permanent VMs. This plugin writes their lines through that plugin's
   writers, so it must be installed at
@@ -202,8 +204,11 @@ and clears the readings.
 ### A throwaway shell
 
 1. Press `c` (or run the `create` IPC / menu payload). The form opens at
-   **Name**, with **Kind** set to *disposable*: type a name (letters, digits,
-   `_` and `-`, starting with a letter).
+   **Name**, with **Kind** set to *disposable* and a free name filled in
+   (`shell-1`, say). For the quickest route, press Enter now: `c`, then
+   Enter, gives a running VM. Or type a name (letters, digits, `_` and `-`,
+   starting with a letter); the suggestion follows the template until you
+   type.
 2. Tab to **Template**. Press ↓ to move into the list, which shows each
    template's note, and Enter to pick one; `shell` is the default.
 3. **Start it now** is on by default (Space flips it off if you only want to
@@ -214,7 +219,10 @@ and clears the readings.
    the list without stopping anything, and `o` shows the log again. The row
    gets a filled dot once the VM runs.
 5. Press Enter on the running row. Its console opens in a terminal, at the
-   guest's prompt. Ctrl-] leaves the console, and the VM keeps running.
+   guest's prompt. Ctrl-] leaves the console, and the VM keeps running. There
+   is one console per VM: Enter again focuses the open window instead of
+   opening a second one. Enter on a *stopped* disposable VM starts it and
+   opens the console once it runs.
 6. `s` stops a running VM or starts a stopped one. `m` on a stopped one changes
    its template. `x` deletes it and its state directory, after asking (if it is
    running, `x` stops it first and then deletes it).
@@ -249,10 +257,25 @@ has the format.
    **Name**. A pick replaces everything you typed.
 3. Type a name and press Enter, as for any VM.
 
-With no VMs at all, `1`-`9` on the empty list does the same in one key (not
+With presets present, `p` then `1`-`9` creates from one at any time, from the
+list; any other key after `p` cancels it. With no VMs at all, `1`-`9` on the empty list does the same in one key (not
 while the filter box has focus). The keys follow file-name order. Presets are
 read when a surface first opens and on `u`; a form opened straight from a
 closed plugin (the `create` payload) shows them from the next open.
+
+### Notifications
+
+With no panel or menu open, a notification tells you that a disposable VM
+started (with an **Open console** action), that a start failed, that a delete
+gave up waiting for the VM to stop, or that a permanent unit failed. A restart
+that times out does not notify. The text is a VM name and a fixed phrase, never
+command output. Turn them off with the `notify` setting.
+
+They ride the reads that already happen: the bar's slow poll, or an open
+surface. With no bar placed and the menu closed, outside unit changes are not
+watched, so a permanent unit that fails then is not reported. An operation
+already running still notifies when it ends. The bar icon shows the running
+count (`showCount`), `•` while a change waits for apply and `…` during a build.
 
 ### A permanent machine with SSH
 
@@ -364,7 +387,7 @@ assist** setting turns the field off.
 ## Settings
 
 The bar widget's settings are `refreshIntervalSec`, `showStopped`,
-`hideWhenEmpty`, `aiAssist` and `overviewByDefault`. What each one does is in
+`hideWhenEmpty`, `aiAssist`, `overviewByDefault`, `notify` and `showCount`. What each one does is in
 the [README](https://github.com/olafkfreund/nixarchy-microvm/blob/main/README.md#settings). The menu reads the same settings.
 
 ## Troubleshooting

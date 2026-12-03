@@ -21,6 +21,7 @@ Singleton {
   readonly property int refreshIntervalSec: Math.max(5, Number(settings.refreshIntervalSec || 30))
   readonly property bool showStopped: settings.showStopped !== false
   readonly property bool aiAssist: settings.aiAssist !== false
+  readonly property bool notify: settings.notify !== false
 
   readonly property string home: Quickshell.env("HOME") || ""
   readonly property string configHome: Quickshell.env("XDG_CONFIG_HOME") || (home + "/.config")
@@ -340,6 +341,7 @@ Singleton {
     if (!argvs || argvs.length === 0) return false
     for (var i = 0; i < argvs.length; i++) if (!argvs[i]) return false
     root.lastError = ""
+    root.consoleAfter = null
     root.next = nextStep || null
     root.abandoning = false
     root.escapable = false
@@ -361,11 +363,18 @@ Singleton {
     return true
   }
 
-  function start(row) {
+  // thenConsole: Enter on a stopped disposable VM, which opens its console
+  // once run --detach exits 0. Bound to this stream; any other stream or
+  // mutation replaces it.
+  function start(row, thenConsole) {
     if (!allowed(row, "start")) return false
     if (row.kind === "permanent") return run([Model.unitArgv("start", row.name)], "starting", row.key)
-    return startStream(Model.runDetachArgv(row.name), "run " + row.name)
+    if (!startStream(Model.runDetachArgv(row.name), "run " + row.name, row.name)) return false
+    if (thenConsole === true) root.consoleAfter = Model.startedConsoleTarget(row.name)
+    return true
   }
+
+  property var consoleAfter: null
 
   function stop(row) {
     if (!allowed(row, "stop")) return false
@@ -380,6 +389,7 @@ Singleton {
     if (!run([Model.stopVmArgv(row.name)], "restarting", row.key,
         { kind: "wait", then: "stream", name: row.name, since: Date.now(), resent: false })) return false
     root.streamTitle = "restart " + row.name
+    root.streamVm = row.name
     root.log = ["$ nixarchy-vm stop " + row.name]
     root.pendingLines = []
     root.streamExit = -1
@@ -413,15 +423,18 @@ Singleton {
     if (!run(argvs, "creating", key, { kind: "stream", name: name })) return false
     root.submitOwner = owner || ""
     root.streamTitle = "create " + name
+    root.streamVm = name
     root.streamExit = -1
     root.log = ["$ create " + name]
     root.pendingLines = []
     return true
   }
 
-  function beginStream(argv, title, keepLog) {
+  function beginStream(argv, title, keepLog, name) {
+    root.consoleAfter = null
     root.lastError = ""
     root.streamTitle = title
+    root.streamVm = name || ""
     root.streamExit = -1
     root.log = keepLog ? Model.capLog(root.log, ["$ " + title]) : ["$ " + title]
     root.pendingLines = []
@@ -429,10 +442,10 @@ Singleton {
     return true
   }
 
-  function startStream(argv, title) {
+  function startStream(argv, title, name) {
     if (root.mutating) { root.lastError = root.busyText(); return false }
     if (!argv) return false
-    return root.beginStream(argv, title, false)
+    return root.beginStream(argv, title, false, name)
   }
 
   // The end of a chained action, success or failure: everything run() set up.
@@ -449,11 +462,11 @@ Singleton {
   function advance(decision) {
     if (root.next === null) return
     var step = decision
-    if (step.do === "stream") { deadlineTimer.stop(); waitTimer.stop(); root.beginStream(Model.runDetachArgv(step.name), "run " + step.name, true) }
+    if (step.do === "stream") { deadlineTimer.stop(); waitTimer.stop(); root.beginStream(Model.runDetachArgv(step.name), "run " + step.name, true, step.name) }
     else if (step.do === "rm") { deadlineTimer.stop(); waitTimer.stop(); root.launch(actionProcess, Model.rmVmArgv(step.name)) }
     else if (step.do === "stop") root.launch(actionProcess, Model.stopVmArgv(step.name))
     else if (step.do === "wait") waitTimer.restart()
-    else if (step.do === "fail") { root.lastError = step.message; root.finishAction() }
+    else if (step.do === "fail") { root.notifyEvent(Model.timeoutNotice(root.next)); root.lastError = step.message; root.finishAction() }
     else if (step.do === "done") root.finishAction()
     root.next = step.next
   }
@@ -517,8 +530,45 @@ Singleton {
     onTriggered: {
       if (!root.next || root.next.kind !== "wait") return
       var waiting = root.next
+      root.notifyEvent(Model.timeoutNotice(waiting))
       root.abandon()
       root.lastError = Model.waitTimeoutMessage(waiting)
+    }
+  }
+
+  // Notifications only while no surface is open, and only when the setting is on.
+  // Text is a VM name and a fixed phrase (Model.notifyArgv), never command output.
+  property int notifyWaiting: 0
+  property string streamVm: ""
+  property var prevUnits: null
+
+  function notifyEvent(event) {
+    if (!event || root.active || !root.notify) return
+    if (event.kind === "started" && root.notifyWaiting < 4) {
+      var argv = Model.notifyArgv(event, true)
+      if (!argv) return
+      root.notifyWaiting += 1
+      var proc = notifier.createObject(root, { command: argv })
+      proc.name = event.name
+      proc.running = true
+      return
+    }
+    var plain = Model.notifyArgv(event, false)
+    if (plain) Quickshell.execDetached(plain)
+  }
+
+  Component {
+    id: notifier
+    Process {
+      id: waiter
+      property string name: ""
+      property bool picked: false
+      stdout: SplitParser { onRead: function(line) { if (line.trim() === "console") waiter.picked = true } }
+      onExited: {
+        if (picked) root.launchConsole(Model.startedConsoleTarget(name))
+        root.notifyWaiting = Math.max(0, root.notifyWaiting - 1)
+        destroy()
+      }
     }
   }
 
@@ -580,9 +630,33 @@ Singleton {
     return allowed(row, "secrets") && run([Model.secretClearArgv(row.name)], "clearing secrets", row.key)
   }
 
+  // Enter on a running row: its console, one window per VM.
   function console_(row) {
-    if (!Model.actionFor(row, root.featureState, "console")) return false
-    return detach(row.kind === "permanent" ? Model.sshArgv(row.sshPort, row.sshKey, root.sshKeys, root.home) : Model.consoleArgv(row.name))
+    return root.launchConsole(Model.consoleTarget(row, root.featureState, root.sshKeys, root.home))
+  }
+
+  // One console per VM: focus the window whose class is the target's app id,
+  // or launch it. Never locks, never polls. A request while a lookup runs, or
+  // within 3 s of launching the same console, is dropped: the terminal may not
+  // be listed by hyprctl yet, and a second launch would open a duplicate.
+  property var consoleRequest: null
+  property var consoleLaunching: ({})
+
+  function launchConsole(target) {
+    if (!target) return false
+    if (clientsProcess.running || focusProcess.running) return true
+    if ((root.consoleLaunching[target.appId] || 0) > Date.now()) return true
+    root.consoleRequest = target
+    clientsProcess.command = Model.clientsArgv()
+    clientsProcess.running = true
+    return true
+  }
+
+  function launchNow(target) {
+    var marks = Object.assign({}, root.consoleLaunching)
+    marks[target.appId] = Date.now() + 3000
+    root.consoleLaunching = marks
+    detach(target.launchArgv)
   }
 
   function logs(row) {
@@ -754,7 +828,14 @@ Singleton {
     // not-running for one poll, with no message. Keep the last good read and
     // say it is stale instead.
     onExited: function(code) {
-      if (code === 0) { root.units = Model.parseUnits(unitsOut.text); root.unitsStale = false }
+      if (code === 0) {
+        var read = Model.parseUnits(unitsOut.text)
+        var failed = Model.newlyFailed(root.prevUnits, read)
+        root.prevUnits = read
+        root.units = read
+        root.unitsStale = false
+        for (var i = 0; i < failed.length; i++) root.notifyEvent({ kind: "unitFailed", name: failed[i] })
+      }
       else root.unitsStale = true
     }
   }
@@ -1003,6 +1084,10 @@ Singleton {
     stderr: SplitParser { onRead: function(line) { root.appendLog(line) } }
 
     onExited: function(code) {
+      var after = root.consoleAfter
+      root.consoleAfter = null
+      if (root.streamVm !== "") root.notifyEvent(code === 0 ? { kind: "started", name: root.streamVm } : { kind: "startFailed", name: root.streamVm, code: code })
+      if (code === 0 && after) root.launchConsole(after)
       root.clearBusyNotice()
       root.streamExit = code
       root.appendLog("── exit " + code + " · " + (code === 0 ? "done" : "failed"))
@@ -1035,4 +1120,32 @@ Singleton {
   }
 
   Process { id: copyProcess }
+
+  Process {
+    id: clientsProcess
+    stdout: StdioCollector { id: clientsOut; waitForEnd: true }
+    onExited: function(code) {
+      var target = root.consoleRequest
+      root.consoleRequest = null
+      if (!target) return
+      var address = code === 0 ? Model.consoleWindow(clientsOut.text, target.appId) : ""
+      if (!address) { root.launchNow(target); return }
+      focusProcess.target = target
+      focusProcess.command = Model.focusWindowArgv(address)
+      focusProcess.running = true
+    }
+  }
+
+  // hyprctl dispatch says "ok" when the dispatcher ran; anything else (an
+  // older Hyprland, a window gone since the lookup) launches instead.
+  Process {
+    id: focusProcess
+    property var target: null
+    stdout: StdioCollector { id: focusOut; waitForEnd: true }
+    onExited: function(code) {
+      var target = focusProcess.target
+      focusProcess.target = null
+      if (target && !Model.focusOk(code, focusOut.text)) root.launchNow(target)
+    }
+  }
 }

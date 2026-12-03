@@ -3,6 +3,16 @@ const { test, eq, ok, Model, LIST_JSON, UNITS_JSON, PATH, APPS_NIX, PENDING_JSON
 const disposable = () => Model.disposableRows(Model.parseVmList(LIST_JSON))
 const permanent = () => Model.permanentRows(Model.parseUnits(UNITS_JSON), Model.parseMachineLines(APPS_NIX), Model.parsePending(PENDING_JSON))
 
+test("glyphLabel hides only the count and shows pending work alongside a build", () => {
+  eq(Model.glyphLabel({ running: 2, showCount: true }), "2")
+  eq(Model.glyphLabel({ running: 0, showCount: true }), "")
+  eq(Model.glyphLabel({ running: 2, showCount: true, pending: true }), "2•")
+  eq(Model.glyphLabel({ running: 2, showCount: false, pending: true }), "•")
+  eq(Model.glyphLabel({ running: 2, showCount: false }), "")
+  eq(Model.glyphLabel({ running: 2, showCount: true, streaming: true }), "…")
+  eq(Model.glyphLabel({ running: 2, showCount: false, streaming: true, pending: true }), "…•")
+})
+
 test("disposableRows: kind, state ownership, runtime from the lock", () => {
   const rows = disposable()
   eq(rows.map(r => [r.key, r.kind, r.ownership, r.runtime, r.template]), [

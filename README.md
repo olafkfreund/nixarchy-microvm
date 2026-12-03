@@ -56,6 +56,11 @@ The walkthrough, from install to troubleshooting, is
   installed, `opt replace` at startup (`"checking nixarchy…"`), and gives one
   message naming what to update if either is too old; see
   [`docs/upstream.md`](docs/upstream.md).
+- **Tells you when it is out of sight.** With no panel or menu open, a desktop
+  notification says a disposable VM started (with an *Open console* action), a
+  start failed, a delete gave up waiting, or a permanent unit failed. Text is a
+  VM name and a fixed phrase, never command output. The bar icon shows the
+  running count, `•` while a change waits for apply, and `…` during a build.
 - **One change at a time.** While a start, stop, delete, create or edit runs,
   every other change is refused with a reason, from either surface, and
   create-and-start and stop-and-delete hold the lock from start to finish.
@@ -86,7 +91,7 @@ was, on whichever row moves up into the slot.
 | `j` `k` `↑` `↓` | Move the cursor down / up |
 | `/` | Jump into the filter box |
 | `k` `↑` | From the first row, step back up into the filter |
-| `enter` `e` | Open the console in a terminal (permanent: SSH, needs a port and a key, not while a change waits for apply) |
+| `enter` `e` | Open the console in a terminal, or focus it if it is already open: one console per VM (permanent: SSH, needs a port and a key, not while a change waits for apply). On a stopped disposable VM, start it first and open the console when it is running |
 | `s` | Start it or stop it |
 | `r` | Restart it (disposable: stop, wait, then run it again) |
 | `l` | Follow its journal in a terminal (disposable: its log) |
@@ -94,7 +99,8 @@ was, on whichever row moves up into the slot.
 | `x` | Delete it (stops a running disposable VM first; a permanent VM's state directory is kept) |
 | `y` | Copy its name |
 | `t` | Its secrets: import one, or clear them (disposable) |
-| `c` | Create a new VM (opens at the name) |
+| `c` | Create a new VM (opens at the name; a disposable VM's name is pre-filled, so `c` then `enter` gives a running VM) |
+| `p` | Then `1`-`9`: create from that preset (any other key cancels; absent when there are no presets) |
 | `1`-`9` | With no VMs: create from that preset |
 | `i` | Describe a VM to the default agent (opens at the description) |
 | `a` | Apply queued changes: nixarchy-apply in a terminal |
@@ -187,6 +193,8 @@ Requirements, all on `PATH`:
 - `timeout`, `find` and `cat`, to read [presets](#presets);
 - `omarchy-launch-tui`, `omarchy-launch-floating-terminal-with-presentation`
   and `wl-copy`, which Omarchy ships;
+- `notify-send` for notifications and `hyprctl` to focus a console that is
+  already open;
 - for permanent VMs, the
   [nixarchy.pkg](https://github.com/olafkfreund/nixarchy-pkg) plugin, whose
   writers put the line into `apps.nix`;
@@ -262,6 +270,8 @@ Set these in the bar widget's settings (Super+Alt+B), or inline on its entry in
 | `hideWhenEmpty` | `false` | Hide the bar glyph while there are no VMs. |
 | `aiAssist` | `true` | Off hides the describe field and the `i` key even when the default agent supports it. |
 | `overviewByDefault` | `false` | Show VMs as cards with live memory, CPU and uptime when the panel opens. `v` switches either way. |
+| `notify` | `true` | Send a notification when a VM starts, a start fails, a delete gives up or a permanent unit fails, only while no panel or menu is open. |
+| `showCount` | `true` | Show the running count beside the bar icon. Off hides only the number; `•` and `…` stay. |
 
 ## IPC
 

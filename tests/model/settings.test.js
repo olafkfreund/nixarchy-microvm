@@ -1,7 +1,7 @@
 const { test, eq, ok, Model } = require("../harness.js")
 
 const ID = "nixarchy.microvm"
-const defaults = () => ({ refreshIntervalSec: 30, showStopped: true, hideWhenEmpty: false, aiAssist: true })
+const defaults = () => ({ refreshIntervalSec: 30, showStopped: true, hideWhenEmpty: false, aiAssist: true, notify: true, showCount: true })
 
 test("settingsFor falls back to the defaults when there is no bar config", () => {
   eq(Model.settingsFor(undefined, ID, defaults()), defaults())
@@ -18,6 +18,12 @@ test("settingsFor finds the entry in any region of bar.layout", () => {
 
 test("settingsFor reads a layout passed without the bar wrapper", () => {
   eq(Model.settingsFor({ left: [{ id: ID, aiAssist: false }] }, ID, defaults()).aiAssist, false)
+})
+
+test("settingsFor keeps explicit false for notifications and the count", () => {
+  const got = Model.settingsFor({ left: [{ id: ID, notify: false, showCount: false }] }, ID, defaults())
+  eq(got.notify, false)
+  eq(got.showCount, false)
 })
 
 test("settingsFor takes the first matching entry", () => {

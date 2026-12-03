@@ -52,6 +52,9 @@ FocusScope {
   // every text field rebinds its text from the form, so what is shown is
   // what is validated and what is written.
   property int formVersion: 0
+  // The Name this form filled in itself (quick create); "" once the user, an
+  // agent reply, a preset or a permanent kind owns the name.
+  property string suggested: ""
   // What the agent said, drawn under the describe field.
   property string reasoning: ""
   property bool thinking: false
@@ -91,7 +94,12 @@ FocusScope {
 
   // Called every time the form opens: a clean form, cursor on the first field.
   function start(kind, field) {
-    root.setForm(Model.emptyForm(kind))
+    var f = Model.emptyForm(kind)
+    // A new disposable create only: not i (describe), not a permanent VM.
+    var suggestion = kind === "disposable" && field !== "describe" ? Model.suggestName(f.template, MicrovmState.allRows) : ""
+    f.name = suggestion || f.name
+    root.setForm(f)
+    root.suggested = suggestion
     root.reasoning = ""
     root.presets = Array.prototype.slice.call(MicrovmState.presets)
     root.presetErrors = Array.prototype.slice.call(MicrovmState.presetErrors)
@@ -133,6 +141,7 @@ FocusScope {
 
   // The whole form at once (open, edit, or the agent's proposal).
   function setForm(next) {
+    root.suggested = ""
     root.form = next
     root.formVersion += 1
   }
@@ -140,6 +149,20 @@ FocusScope {
   function setValue(key, value) {
     var next = Object.assign({}, root.form)
     next[key] = value
+    if (key === "kind" && value === "permanent") root.suggested = ""
+    // Follow only a complete, known template: a cleared or half-typed one keeps
+    // the current name and its ownership, and redraws nothing.
+    if (key === "template" && root.suggested !== "" && Model.isTemplate(value, root.templates)) {
+      var followed = Model.followSuggestion(next, root.suggested, MicrovmState.allRows)
+      if (followed !== "" && followed !== next.name) {
+        next.name = followed
+        root.suggested = followed
+        root.form = next
+        // The Name input copies from the form only on a version bump.
+        root.formVersion += 1
+        return
+      }
+    }
     root.form = next
   }
 
@@ -484,10 +507,16 @@ FocusScope {
                 placeholderText: fieldItem.modelData.hint || ""
                 Component.onCompleted: if (fieldItem.takesText) text = String(root.form[fieldItem.modelData.key] || "")
                 onTextEdited: {
+                  if (fieldItem.modelData.key === "name") root.suggested = ""
                   root.listIndex = -1
                   root.setValue(fieldItem.modelData.key, text)
                 }
-                onActiveFocusChanged: if (activeFocus && root.fieldIndex !== fieldItem.index) root.fieldIndex = fieldItem.index
+                onActiveFocusChanged: {
+                  if (!activeFocus) return
+                  if (root.fieldIndex !== fieldItem.index) root.fieldIndex = fieldItem.index
+                  // The first typed key replaces the suggestion.
+                  if (fieldItem.modelData.key === "name" && root.suggested !== "" && text === root.suggested) selectAll()
+                }
                 Keys.onPressed: function(event) {
                   if (root.navKey(event)) event.accepted = true
                 }

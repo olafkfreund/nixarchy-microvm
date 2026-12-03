@@ -21,6 +21,8 @@ Panel {
   readonly property bool hideWhenEmpty: setting("hideWhenEmpty", false) === true
   readonly property bool aiAssist: setting("aiAssist", true) === true
   readonly property bool overviewByDefault: setting("overviewByDefault", false) === true
+  readonly property bool notify: setting("notify", true) === true
+  readonly property bool showCount: setting("showCount", true) === true
 
   readonly property color foreground: bar ? bar.foreground : Commons.Color.foreground
   readonly property string fontFamily: bar ? bar.fontFamily : Style.font.family
@@ -31,7 +33,9 @@ Panel {
       showStopped: root.showStopped,
       hideWhenEmpty: root.hideWhenEmpty,
       aiAssist: root.aiAssist,
-      overviewByDefault: root.overviewByDefault
+      overviewByDefault: root.overviewByDefault,
+      notify: root.notify,
+      showCount: root.showCount
     }
   }
 
@@ -40,6 +44,8 @@ Panel {
   onHideWhenEmptyChanged: pushSettings()
   onAiAssistChanged: pushSettings()
   onOverviewByDefaultChanged: pushSettings()
+  onNotifyChanged: pushSettings()
+  onShowCountChanged: pushSettings()
 
   Component.onCompleted: {
     pushSettings()
@@ -78,7 +84,22 @@ Panel {
 
   // ------------------------------------------------------------------- bar
 
-  implicitWidth: button.visible ? button.implicitWidth : 0
+  readonly property string glyphText: Model.glyphLabel({
+    running: MicrovmState.counts.running,
+    pending: MicrovmState.counts.pending > 0 || MicrovmState.featureState.serviceQueued === true,
+    streaming: MicrovmState.streaming,
+    showCount: root.showCount
+  })
+
+  TextMetrics {
+    id: labelMetrics
+    text: root.glyphText
+    font.family: root.fontFamily
+    font.pixelSize: Style.bar.iconFont
+  }
+
+  // BarIconButton fixes its width to the slot; the label is drawn beside the glyph.
+  implicitWidth: button.visible ? button.implicitWidth + (root.glyphText !== "" ? labelMetrics.advanceWidth + Style.space(4) : 0) : 0
   implicitHeight: button.implicitHeight
 
   BarIconButton {
@@ -86,6 +107,7 @@ Panel {
     anchors.fill: parent
     bar: root.bar
     text: Model.Glyph.vm
+    labelText: root.glyphText
     visible: !root.hideWhenEmpty || MicrovmState.counts.total > 0
     dimmed: MicrovmState.counts.running === 0
     active: MicrovmState.counts.running > 0 || MicrovmState.mutating

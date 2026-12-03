@@ -38,7 +38,7 @@ var SHORTCUTS = [
   { group: "Move", keys: "k  ↑", text: "From the first row, step back up into the filter" },
   { group: "Move", keys: "esc", text: "Leave the filter, then close the panel" },
 
-  { group: "VM", keys: "enter  e", text: "Open the console in a terminal (permanent: SSH, needs a port and a key)" },
+  { group: "VM", keys: "enter  e", text: "Open the console; on a stopped disposable VM, start it first" },
   { group: "VM", keys: "s", text: "Start it or stop it" },
   { group: "VM", keys: "r", text: "Restart it" },
   { group: "VM", keys: "l", text: "Follow its journal in a terminal" },
@@ -48,6 +48,7 @@ var SHORTCUTS = [
   { group: "VM", keys: "t", text: "Its secrets: import one, or clear them (disposable)" },
 
   { group: "All VMs", keys: "c", text: "Create a new VM (opens at the name)" },
+  { group: "All VMs", keys: "p", text: "Then 1-9: create from that preset" },
   { group: "All VMs", keys: "1-9", text: "With no VMs: create from that preset" },
   { group: "All VMs", keys: "i", text: "Describe a VM to the default agent (opens at the description)" },
   { group: "All VMs", keys: "a", text: "Apply queued changes: nixarchy-apply in a terminal" },
@@ -310,6 +311,19 @@ function parseUnits(raw) {
     var m = unit.match(/^microvm@([^.]+)\.service$/)
     if (!m || !isReportedName(m[1])) continue
     out.push({ name: m[1], active: trim(list[i].active).toLowerCase(), sub: trim(list[i].sub).toLowerCase() })
+  }
+  return out
+}
+
+function newlyFailed(prevUnits, units) {
+  if (prevUnits === null || !units) return []
+  var failed = Object.create(null)
+  for (var i = 0; i < prevUnits.length; i++) {
+    if (prevUnits[i].active === "failed") failed[prevUnits[i].name] = true
+  }
+  var out = []
+  for (var j = 0; j < units.length; j++) {
+    if (units[j].active === "failed" && !failed[units[j].name]) out.push(units[j].name)
   }
   return out
 }
@@ -745,6 +759,15 @@ function counts(rows) {
   return out
 }
 
+// The bar glyph's label: the running count, a build mark, a pending-apply mark.
+function glyphLabel(state) {
+  var g = state || {}
+  var label = ""
+  if (g.streaming) label = "…"
+  else if (g.showCount && g.running > 0) label = String(g.running)
+  return label + (g.pending ? "•" : "")
+}
+
 function listFailure(stderr, code) {
   return errorText(stderr) || "exit " + code
 }
@@ -844,6 +867,23 @@ function isVmName(value, kind) {
   return kind === "permanent"
     ? /^[a-z][a-z0-9-]{0,31}$/.test(text)
     : /^[a-zA-Z][a-zA-Z0-9_-]{0,39}$/.test(text)
+}
+
+function suggestName(template, rows) {
+  if (typeof template !== "string") return ""
+  var used = Object.create(null)
+  var list = rows || []
+  for (var i = 0; i < list.length; i++) {
+    if (list[i].kind === "disposable") used[list[i].name] = true
+  }
+  var n = 1
+  while (used[template + "-" + n]) n++
+  var name = template + "-" + n
+  return isVmName(name, "disposable") ? name : ""
+}
+
+function followSuggestion(form, prevSuggestion, rows) {
+  return form.name === prevSuggestion ? suggestName(form.template, rows) : form.name
 }
 
 function isTemplate(value, templates) {
@@ -1428,17 +1468,72 @@ function unitsArgv() { return ["systemctl", "list-units", "microvm@*", "--all", 
 function defaultAgentArgv() { return ["omarchy-default-agent"] }
 function serviceEnableArgv() { return ["nixarchy-service-enable", "microvm"] }
 function applyTerminalArgv() { return ["omarchy-launch-floating-terminal-with-presentation", "nixarchy-apply"] }
+function clientsArgv() { return ["timeout", "2", "hyprctl", "clients", "-j"] }
 
 function pendingArgv(pkg) { return pkg ? [pkg, "pending"] : null }
 function optProbeArgv(pkg) { return pkg ? [pkg, "opt", "replace"] : null }
 
+function notifyArgv(event, withAction) {
+  if (!event || !isReportedName(event.name)) return null
+  var argv = ["notify-send", "-a", "MicroVMs"]
+  if (event.kind === "started") {
+    // The wait ends by itself after 5 minutes, so a waiting slot is always released.
+    if (withAction === true) argv = ["timeout", "300"].concat(argv, ["--wait", "-A", "console=Open console"])
+    return argv.concat([event.name + " is running"])
+  }
+  argv.push("-u", "critical")
+  if (event.kind === "startFailed") {
+    var code = Number.isInteger(event.code) ? event.code : "?"
+    return argv.concat([event.name + " failed to start (exit " + code + ")"])
+  }
+  if (event.kind === "deleteTimeout") return argv.concat([waitTimeoutMessage({ name: event.name })])
+  if (event.kind === "unitFailed") return argv.concat([event.name + " failed"])
+  return null
+}
+
+function isWindowAddress(address) {
+  return typeof address === "string" && /^0x[0-9a-f]{1,16}$/.test(address)
+}
+
+function consoleWindow(clientsJson, appId) {
+  if (!appId || !isJsonList(clientsJson)) return ""
+  var clients = parseJsonArray(clientsJson)
+  for (var i = 0; i < clients.length; i++) {
+    var client = clients[i]
+    if (client && client.class === appId && isWindowAddress(client.address)) return client.address
+  }
+  return ""
+}
+
+// The console of a disposable VM that has just been started: its row still
+// says stopped, so consoleTarget's row check cannot be used for it.
+function startedConsoleTarget(name) {
+  var appId = consoleAppId("disposable", name)
+  var argv = consoleArgv(name)
+  return appId && argv ? { kind: "disposable", name: name, appId: appId, launchArgv: argv } : null
+}
+
+// Whether `hyprctl dispatch` ran the focus: exit 0 and the word "ok".
+function focusOk(code, stdout) {
+  return code === 0 && trim(stdout) === "ok"
+}
+
+function focusWindowArgv(address) {
+  return isWindowAddress(address) ? ["hyprctl", "dispatch", 'hl.dsp.focus({ window = "address:' + address + '" })'] : null
+}
+
 function tui(appId, argv) {
-  return ["omarchy-launch-tui", "--app-id=org.omarchy.microvm-" + appId].concat(argv)
+  return ["omarchy-launch-tui", "--app-id=" + appId].concat(argv)
+}
+
+function consoleAppId(kind, name) {
+  return KINDS.indexOf(kind) !== -1 && isReportedName(name) ? "org.omarchy.microvm-console-" + kind + "-" + name : ""
 }
 
 // A running disposable VM's console, in a terminal.
 function consoleArgv(name) {
-  return isReportedName(name) ? tui("console", ["nixarchy-vm", "console", name]) : null
+  var appId = consoleAppId("disposable", name)
+  return appId ? tui(appId, ["nixarchy-vm", "console", name]) : null
 }
 
 function runDetachArgv(name) {
@@ -1481,7 +1576,7 @@ function unitArgv(verb, name) {
 // A disposable VM is the user unit nixarchy-vm-<name>; a permanent one is microvm@<name>.
 function logsArgv(name, kind) {
   if (!isReportedName(name)) return null
-  return tui("logs", kind === "disposable"
+  return tui("org.omarchy.microvm-logs", kind === "disposable"
     ? ["journalctl", "--user", "-u", "nixarchy-vm-" + name + ".service", "-n", "200", "-f"]
     : ["journalctl", "-u", "microvm@" + name, "-n", "200", "-f"])
 }
@@ -1489,8 +1584,9 @@ function logsArgv(name, kind) {
 // The key picked in the form may not be one ssh offers by default, so the
 // console names it: the .pub whose content matches the row's key, minus
 // ".pub". No match (or no scan yet) falls back to ssh's own identities.
-function sshArgv(port, sshKey, keys, home) {
-  if (!isPort(port) || trim(port) === "") return null
+function sshArgv(port, sshKey, keys, home, name) {
+  var appId = consoleAppId("permanent", name)
+  if (!appId || !isPort(port) || trim(port) === "") return null
   var argv = ["ssh", "-p", trim(port)]
   var want = normalizeSshKey(sshKey)
   var h = trim(home).replace(/\/+$/, "")
@@ -1502,7 +1598,7 @@ function sshArgv(port, sshKey, keys, home) {
     }
   }
   argv.push("dev@localhost")
-  return tui("console", argv)
+  return tui(appId, argv)
 }
 
 function optSetArgv(pkg, name, snippet) {
@@ -1542,7 +1638,7 @@ function secretImportArgv(vm, name, source, ref) {
 
 function secretStdinArgv(vm, name) {
   if (!isReportedName(vm) || !isSecretName(name)) return null
-  return tui("secret", ["nixarchy-vm", "secret", "import", vm, name, "--stdin"])
+  return tui("org.omarchy.microvm-secret", ["nixarchy-vm", "secret", "import", vm, name, "--stdin"])
 }
 
 function secretClearArgv(vm) {
@@ -1623,6 +1719,7 @@ function actionsFor(row, state) {
   var running = row.runtime === "running"
   if (row.kind === "disposable") {
     if (running) out.push(action("console", "enter", Glyph.console, "Open the console  (enter)", false, true))
+    else if (row.runtime === "stopped") out.push(action("startConsole", "enter", Glyph.console, "Start and open the console  (enter)", false, free))
     if (running) out.push(action("restart", "r", Glyph.restart, "Restart, with the build log here  (r)", false, free))
     if (running) out.push(action("stop", "s", Glyph.stop, "Stop  (s)", true, free))
     else out.push(action("start", "s", Glyph.play, "Start, with the build log here  (s)", false, free))
@@ -1670,6 +1767,14 @@ function actionFor(row, state, verb) {
   return null
 }
 
+function consoleTarget(row, state, keys, home) {
+  if (!row || !actionFor(row, state, "console")) return null
+  var appId = consoleAppId(row.kind, row.name)
+  if (!appId) return null
+  var launchArgv = row.kind === "disposable" ? consoleArgv(row.name) : sshArgv(row.sshPort, row.sshKey, keys, home, row.name)
+  return launchArgv ? { kind: row.kind, name: row.name, appId: appId, launchArgv: launchArgv } : null
+}
+
 // The row action a key maps to, or null: a key that means nothing for this
 // row is a no-op, so the footer, the sheet and the keys can never disagree.
 function verbForKey(row, state, key) {
@@ -1681,11 +1786,13 @@ function verbForKey(row, state, key) {
 }
 
 // Keys that belong to the list rather than a row.
-function listActions(state, c) {
+function listActions(state, c, presetCount) {
   var s = state || {}
   var counts = c || {}
   return {
     create: !!s.upstreamOk,
+    // p then a digit: only worth offering when there is a preset to pick.
+    presetPick: !!s.upstreamOk && presetCount > 0,
     // schemaLoaded false means schema.json could not be read, so the reply
     // could never be validated: offering i would be offering a dead key.
     assist: !!s.upstreamOk && !!s.agent && s.aiAssist !== false && s.schemaLoaded !== false,
@@ -1758,6 +1865,10 @@ function abandonMessage(next, pendingVerb) {
   if (n.kind === "wait") return "gave up waiting for " + n.name + (n.then === "stream" ? "; it was not restarted" : "; nothing was deleted")
   if (n.kind === "last" && pendingVerb === "deleting") return "gave up deleting " + n.name + "; it may be partly deleted"
   return "giving up on " + (pendingVerb || "it") + " — asking it to stop"
+}
+
+function timeoutNotice(next) {
+  return next && next.kind === "wait" && next.then === "rm" ? { kind: "deleteTimeout", name: next.name } : null
 }
 
 // The 90 s limit on a wait, worded for what the wait was for.

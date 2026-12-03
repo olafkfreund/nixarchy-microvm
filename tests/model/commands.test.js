@@ -36,7 +36,7 @@ test("every argv is a string array, or null on bad input", () => {
     Model.serviceEnableArgv(), Model.applyTerminalArgv(), Model.pendingArgv(PKG), Model.optProbeArgv(PKG),
     Model.consoleArgv("a"), Model.runDetachArgv("a"), Model.stopVmArgv("a"), Model.rmVmArgv("a"),
     Model.createVmArgv("t1", "shell", TEMPLATES), Model.setTemplateArgv("a", "python", TEMPLATES),
-    Model.unitArgv("start", "p1"), Model.logsArgv("p1"), Model.sshArgv("2222"),
+    Model.unitArgv("start", "p1"), Model.logsArgv("p1"), Model.sshArgv("2222", "", [], "", "p1"),
     Model.optSetArgv(PKG, "p9", "{ }"), Model.optReplaceArgv(PKG, "p1", "{ }"), Model.optRemoveArgv("p1"), Model.copyArgv("a")
   ]
   for (const argv of good) {
@@ -49,23 +49,24 @@ test("every argv is a string array, or null on bad input", () => {
     }
     eq(Model.unitArgv("start", bad), null)
     eq(Model.createVmArgv(bad, "shell", TEMPLATES), null)
+    eq(Model.sshArgv("2222", "", [], "", bad), null)
   }
   eq(Model.unitArgv("kill", "p1"), null)
   eq(Model.unitArgv("start", "p1"), ["systemctl", "start", "microvm@p1.service"])
   eq(Model.createVmArgv("t1", "nope", TEMPLATES), null)
   eq(Model.createVmArgv("t_1", "shell", TEMPLATES), ["nixarchy-vm", "create", "t_1", "--template", "shell"])
   eq(Model.setTemplateArgv("a", "$(id)", TEMPLATES), null)
-  for (const bad of ["", "22", "abc", "2222 2222"]) eq(Model.sshArgv(bad), null)
+  for (const bad of ["", "22", "abc", "2222 2222"]) eq(Model.sshArgv(bad, "", [], "", "p1"), null)
   eq(Model.optSetArgv(PKG, "P1", "{ }"), null)
   eq(Model.optSetArgv("", "p1", "{ }"), null)
   eq(Model.optSetArgv(PKG, "p1", ""), null)
   eq(Model.pendingArgv(""), null)
 })
 
-test("terminal commands go through omarchy-launch-tui with a fixed app id", () => {
-  eq(Model.consoleArgv("a"), ["omarchy-launch-tui", "--app-id=org.omarchy.microvm-console", "nixarchy-vm", "console", "a"])
+test("terminal commands go through omarchy-launch-tui with per-VM console app ids", () => {
+  eq(Model.consoleArgv("a"), ["omarchy-launch-tui", "--app-id=org.omarchy.microvm-console-disposable-a", "nixarchy-vm", "console", "a"])
   eq(Model.logsArgv("p1"), ["omarchy-launch-tui", "--app-id=org.omarchy.microvm-logs", "journalctl", "-u", "microvm@p1", "-n", "200", "-f"])
-  eq(Model.sshArgv("2222"), ["omarchy-launch-tui", "--app-id=org.omarchy.microvm-console", "ssh", "-p", "2222", "dev@localhost"])
+  eq(Model.sshArgv("2222", "", [], "", "p1"), ["omarchy-launch-tui", "--app-id=org.omarchy.microvm-console-permanent-p1", "ssh", "-p", "2222", "dev@localhost"])
   eq(Model.applyTerminalArgv(), ["omarchy-launch-floating-terminal-with-presentation", "nixarchy-apply"])
   eq(Model.runDetachArgv("a"), ["nixarchy-vm", "run", "--detach", "a"])
   eq(Model.optRemoveArgv("p1"), ["nixarchy-opt-remove", "programs.nixarchy.services.microvm.machines.p1"])
@@ -75,14 +76,45 @@ test("terminal commands go through omarchy-launch-tui with a fixed app id", () =
 test("sshArgv names the picked key's private half, and only a matching, safe .pub", () => {
   const K = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleKeyExampleKeyExampleKeyExampleK"
   const keys = [{ file: "id_ed25519.pub", key: "ssh-ed25519 AAAAOTHER" }, { file: "bbs_agent_ed25519.pub", key: K }]
-  const head = ["omarchy-launch-tui", "--app-id=org.omarchy.microvm-console", "ssh", "-p", "2222"]
-  eq(Model.sshArgv("2222", K + " me@host", keys, "/home/u/"),
+  const head = ["omarchy-launch-tui", "--app-id=org.omarchy.microvm-console-permanent-p1", "ssh", "-p", "2222"]
+  eq(Model.sshArgv("2222", K + " me@host", keys, "/home/u/", "p1"),
     head.concat(["-i", "/home/u/.ssh/bbs_agent_ed25519", "-o", "IdentitiesOnly=yes", "dev@localhost"]))
   // No match, no scan, no home, or a file name that is not a plain .pub: ssh's defaults.
-  eq(Model.sshArgv("2222", "ssh-ed25519 AAAANOPE", keys, "/home/u"), head.concat(["dev@localhost"]))
-  eq(Model.sshArgv("2222", K, [], "/home/u"), head.concat(["dev@localhost"]))
-  eq(Model.sshArgv("2222", K, keys, ""), head.concat(["dev@localhost"]))
-  eq(Model.sshArgv("2222", K, [{ file: "../x.pub", key: K }], "/home/u"), head.concat(["dev@localhost"]))
+  eq(Model.sshArgv("2222", "ssh-ed25519 AAAANOPE", keys, "/home/u", "p1"), head.concat(["dev@localhost"]))
+  eq(Model.sshArgv("2222", K, [], "/home/u", "p1"), head.concat(["dev@localhost"]))
+  eq(Model.sshArgv("2222", K, keys, "", "p1"), head.concat(["dev@localhost"]))
+  eq(Model.sshArgv("2222", K, [{ file: "../x.pub", key: K }], "/home/u", "p1"), head.concat(["dev@localhost"]))
+})
+
+test("consoleTarget uses distinct app ids for same-named VMs and keeps the console gates", () => {
+  const disposable = Object.assign({}, row("disposable", "bob"), { name: "t1" })
+  const permanent = Object.assign({}, row("permanent", "p1"), { name: "t1", pending: false })
+  const d = Model.consoleTarget(disposable, ALL, [], "")
+  const p = Model.consoleTarget(permanent, ALL, [], "")
+  eq(d, { kind: "disposable", name: "t1", appId: "org.omarchy.microvm-console-disposable-t1", launchArgv: Model.consoleArgv("t1") })
+  eq(p, { kind: "permanent", name: "t1", appId: "org.omarchy.microvm-console-permanent-t1", launchArgv: Model.sshArgv(permanent.sshPort, permanent.sshKey, [], "", "t1") })
+  for (const target of [d, p]) eq(target.launchArgv[1], "--app-id=" + target.appId)
+  eq(Model.consoleAppId("unknown", "t1"), "")
+  eq(Model.consoleAppId("permanent", "-t1"), "")
+  eq(Model.consoleTarget(disposable, {}, [], ""), null)
+  eq(Model.consoleTarget(Object.assign({}, disposable, { name: "-t1" }), ALL, [], ""), null)
+  eq(Model.consoleTarget(row("disposable", "alice"), ALL, [], ""), null)
+  eq(Model.consoleTarget(row("permanent", "p1"), ALL, [], ""), null)
+  eq(Model.consoleTarget(permanent, { upstreamOk: true, pendingSync: true }, [], ""), null)
+})
+
+test("console lookup matches the exact class and only uses validated addresses", () => {
+  const appId = Model.consoleAppId("disposable", "t1")
+  const other = { class: Model.consoleAppId("disposable", "t1-x"), address: "0x123" }
+  eq(Model.clientsArgv(), ["timeout", "2", "hyprctl", "clients", "-j"])
+  eq(Model.consoleWindow(JSON.stringify([other]), appId), "")
+  eq(Model.consoleWindow(JSON.stringify([other, { class: appId, address: "0x0123456789abcdef" }]), appId), "0x0123456789abcdef")
+  for (const raw of ["[", "null", "{}"]) eq(Model.consoleWindow(raw, appId), "")
+  for (const address of ["", "0x", "0xABC", "0x12345678901234567", '0xa" })', ["0x1"]]) {
+    eq(Model.consoleWindow(JSON.stringify([{ class: appId, address }]), appId), "")
+    eq(Model.focusWindowArgv(address), null)
+  }
+  eq(Model.focusWindowArgv("0x1"), ["hyprctl", "dispatch", 'hl.dsp.focus({ window = "address:0x1" })'])
 })
 
 test("submitArgvs: create is one command, a new permanent VM is the service row then its line", () => {
@@ -112,15 +144,16 @@ test("submitArgvs: edits need the upstream verdict and pkg for permanent VMs", (
   eq(Model.submitArgvs(de, rows, TEMPLATES, HOME, STATE_DIR, ALL), [["nixarchy-vm", "set-template", "alice", "python"]])
 })
 
-test("actionsFor, disposable: running has console; stopped has start and edit", () => {
+test("actionsFor, disposable: Enter opens the console, starting a stopped VM first", () => {
   const stopped = row("disposable", "alice"), running = row("disposable", "bob")
-  eq(verbs(stopped, NONE), ["start", "logs", "edit", "remove", "copy"])
-  eq(Model.verbForKey(stopped, NONE, "enter"), null)
+  eq(verbs(stopped, NONE), ["startConsole", "start", "logs", "edit", "remove", "copy"])
+  eq(Model.verbForKey(stopped, NONE, "enter"), "startConsole")
+  eq(Model.actionFor(stopped, NONE, "startConsole").enabled, true)
   eq(Model.verbForKey(stopped, NONE, "s"), "start")
   eq(verbs(running, NONE), ["console", "restart", "stop", "logs", "remove", "copy"])
   eq(Model.verbForKey(running, NONE, "enter"), "console")
-  eq(verbs(stopped, ALL), ["start", "logs", "edit", "remove", "copy"])
-  eq(Model.verbForKey(stopped, ALL, "enter"), null)
+  eq(verbs(stopped, ALL), ["startConsole", "start", "logs", "edit", "remove", "copy"])
+  eq(Model.verbForKey(stopped, ALL, "enter"), "startConsole")
   eq(verbs(running, ALL), ["console", "restart", "stop", "logs", "remove", "copy"])
   eq(verbs(stopped, {}), ["copy"])
   eq(verbs(running, { upstreamOk: false, upstreamError: "update nixarchy" }), ["copy"])
@@ -153,6 +186,7 @@ test("the lock disables mutations and nothing else", () => {
   eq(locked.filter(a => a.enabled).map(a => a.verb), ["console", "logs", "copy"])
   const d = Model.actionsFor(row("disposable", "alice"), Object.assign({ mutating: true }, NONE))
   eq(d.filter(a => a.enabled).map(a => a.verb), ["logs", "copy"])
+  eq(d.find(a => a.verb === "startConsole").enabled, false)
   eq(Model.actionFor(row("disposable", "alice"), NONE, "remove").danger, true)
 })
 
@@ -175,11 +209,14 @@ test("pendingName reads the name after the row kind", () => {
 })
 
 test("listActions and removeMessage", () => {
-  eq(Model.listActions({ upstreamOk: true, agent: "claude", pkgScript: PKG }, { pending: 1 }), { create: true, assist: true, apply: true })
-  eq(Model.listActions({ upstreamOk: true, agent: "claude", aiAssist: false, pkgScript: PKG }, { pending: 0 }), { create: true, assist: false, apply: false })
-  eq(Model.listActions({ upstreamOk: true, agent: "", pkgScript: PKG, serviceQueued: true }, {}), { create: true, assist: false, apply: true })
+  eq(Model.listActions({ upstreamOk: true, agent: "claude", pkgScript: PKG }, { pending: 1 }), { create: true, presetPick: false, assist: true, apply: true })
+  eq(Model.listActions({ upstreamOk: true }, {}, 2).presetPick, true)
+  eq(Model.listActions({ upstreamOk: true }, {}, 0).presetPick, false)
+  eq(Model.listActions({}, {}, 2).presetPick, false)
+  eq(Model.listActions({ upstreamOk: true, agent: "claude", aiAssist: false, pkgScript: PKG }, { pending: 0 }), { create: true, presetPick: false, assist: false, apply: false })
+  eq(Model.listActions({ upstreamOk: true, agent: "", pkgScript: PKG, serviceQueued: true }, {}), { create: true, presetPick: false, assist: false, apply: true })
   eq(Model.listActions({ upstreamOk: true, agent: "claude" }, { pending: 3 }).apply, false)
-  eq(Model.listActions({ agent: "claude", pkgScript: PKG, serviceQueued: true }, { pending: 1 }), { create: false, assist: false, apply: false })
+  eq(Model.listActions({ agent: "claude", pkgScript: PKG, serviceQueued: true }, { pending: 1 }), { create: false, presetPick: false, assist: false, apply: false })
   eq(Model.removeMessage(row("disposable", "alice"), "/home/user/.local/state/nixarchy/microvm/"),
     "Delete alice and everything in /home/user/.local/state/nixarchy/microvm/alice? Stop it first if it is running.")
   eq(Model.removeMessage(row("disposable", "bob"), "/home/user/.local/state/nixarchy/microvm/"),
@@ -189,7 +226,7 @@ test("listActions and removeMessage", () => {
 
 test("buttonsFor shows one button per verb", () => {
   const stopped = row("disposable", "alice")
-  eq(Model.buttonsFor(stopped, NONE).map(a => a.verb), ["start", "logs", "edit", "remove", "copy"])
+  eq(Model.buttonsFor(stopped, NONE).map(a => a.verb), ["startConsole", "start", "logs", "edit", "remove", "copy"])
   eq(Model.buttonsFor(Object.assign({}, row("permanent", "p1"), { pending: false }), ALL).map(a => a.verb), ["console", "restart", "stop", "logs", "edit", "remove", "copy"])
 })
 
@@ -312,4 +349,19 @@ test("logsArgv follows the user unit for a disposable VM (#59, step 4)", () => {
   eq(Model.logsArgv("t1", "disposable"), ["omarchy-launch-tui", "--app-id=org.omarchy.microvm-logs", "journalctl", "--user", "-u", "nixarchy-vm-t1.service", "-n", "200", "-f"])
   eq(Model.logsArgv("p1", "permanent"), Model.logsArgv("p1"))
   eq(Model.logsArgv("bad name", "disposable"), null)
+})
+
+test("focusOk needs exit 0 and ok, so a failed focus falls back to a launch (#61, step 4)", () => {
+  ok(Model.focusOk(0, "ok\n"))
+  ok(!Model.focusOk(0, "Invalid dispatcher"))
+  ok(!Model.focusOk(1, "ok"))
+  ok(!Model.focusOk(0, ""))
+})
+
+test("startedConsoleTarget is the disposable console without the row check (#61, step 3)", () => {
+  const t = Model.startedConsoleTarget("t1")
+  eq(t.kind, "disposable")
+  eq(t.appId, "org.omarchy.microvm-console-disposable-t1")
+  eq(t.launchArgv, Model.consoleArgv("t1"))
+  eq(Model.startedConsoleTarget("../x"), null)
 })
