@@ -83,3 +83,52 @@ test("only a stopped disposable with help-advertised support offers f", () => {
   eq(Model.verbForKey(disposable, { ...state, forwarding: ["unknown"] }, "f"), null)
   eq(Model.verbForKey(disposable, { upstreamOk: true }, "f"), null)
 })
+
+test("the forwarding view resets consent and rechecks the selected row before start", () => {
+  const fs = require("node:fs")
+  const path = require("node:path")
+  const vm = require("node:vm")
+  const source = fs.readFileSync(path.join(__dirname, "..", "..", "MicrovmView.qml"), "utf8")
+  const methods = ["clearForwarding", "openForwarding", "submitForwarding"].map(name =>
+    source.match(new RegExp("^  function " + name + "\\([^\\n]*\\n[\\s\\S]*?^  }", "m"))[0])
+
+  const row = { key: "disposable:vm", kind: "disposable", runtime: "stopped", name: "vm" }
+  const root = { opened: true, mode: "list", forwardingKey: "", features: { upstreamOk: true, forwarding: ["ssh", "gpg"] } }
+  const sshLane = { visible: true, checked: true }
+  const gpgLane = { visible: true, checked: true }
+  const runs = []
+  const state = {
+    allRows: [row],
+    startForwarding(current, lanes) {
+      const action = Model.actionFor(current, root.features, "startForwarding")
+      const argv = action && action.enabled ? Model.runForwardingArgv(current.name, lanes, root.features.forwarding) : null
+      if (argv) runs.push(argv)
+      return !!argv
+    }
+  }
+  const context = vm.createContext({ root, Model, MicrovmState: state, sshLane, gpgLane, setMode: mode => { root.mode = mode } })
+  vm.runInContext(methods.join("\n"), context)
+
+  context.openForwarding(row)
+  eq([root.mode, sshLane.checked, gpgLane.checked], ["forwarding", false, false])
+  context.submitForwarding()
+  eq(runs, [])
+
+  sshLane.checked = true
+  root.opened = false
+  context.submitForwarding()
+  eq(runs, [])
+
+  root.opened = true
+  context.openForwarding(row)
+  eq(sshLane.checked, false)
+  sshLane.checked = true
+  state.allRows = [{ ...row, runtime: "running" }]
+  context.submitForwarding()
+  eq(runs, [])
+
+  state.allRows = [row]
+  context.submitForwarding()
+  eq(runs, [["nixarchy-vm", "run", "--detach", "--ssh-agent", "vm"]])
+  eq(root.mode, "log")
+})

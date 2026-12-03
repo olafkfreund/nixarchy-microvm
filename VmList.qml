@@ -307,7 +307,7 @@ Item {
       Text {
         width: parent.width
         height: root.lineHeight
-        text: Model.join([card.row.sharesText, card.row.secretsText], "  ")
+        text: Model.join([card.row.sharesText, card.row.secretsText, card.row.forwardingText], "  ")
         textFormat: Text.PlainText
         color: root.dim
         font.family: root.fontFamily
@@ -501,7 +501,7 @@ Item {
 
         Text {
           width: parent.width
-          text: Model.join([rowSurface.row.sharesText, rowSurface.row.secretsText], "  ")
+          text: Model.join([rowSurface.row.sharesText, rowSurface.row.secretsText, rowSurface.row.forwardingText], "  ")
           textFormat: Text.PlainText
           visible: text !== ""
           color: root.dim

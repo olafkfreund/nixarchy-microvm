@@ -129,6 +129,7 @@ Singleton {
   property bool optDone: false
   property bool pkgDone: false
   property string helpText: ""
+  property bool forwardingHelpOk: false
   property string optReply: ""
   property bool listTooOld: false
   // nixarchy.pkg's adapter, or "" when that plugin is not installed.
@@ -159,6 +160,7 @@ Singleton {
     pendingSync: root.pendingSync,
     shares: Model.upstreamFeatures(root.helpText).shares,
     secrets: Model.upstreamFeatures(root.helpText).secrets,
+    forwarding: root.forwardingHelpOk ? Model.upstreamFeatures(root.helpText).forwarding : [],
     servicesRow: root.serviceHeals ? true : root.servicesRow
   })
 
@@ -372,6 +374,12 @@ Singleton {
     if (!startStream(Model.runDetachArgv(row.name), "run " + row.name, row.name)) return false
     if (thenConsole === true) root.consoleAfter = Model.startedConsoleTarget(row.name)
     return true
+  }
+
+  function startForwarding(row, selected) {
+    if (!allowed(row, "startForwarding")) return false
+    var argv = Model.runForwardingArgv(row.name, selected, root.featureState.forwarding)
+    return argv ? startStream(argv, "run " + row.name, row.name) : false
   }
 
   property var consoleAfter: null
@@ -891,6 +899,7 @@ Singleton {
       var text = Model.trim(helpOut.text + "\n" + helpErr.text)
       if (text) { root.helpText = text; root.helpStale = false }
       else root.helpStale = true
+      root.forwardingHelpOk = code === 0 && text !== ""
       root.helpDone = true
     }
   }
