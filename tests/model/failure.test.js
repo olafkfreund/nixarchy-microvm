@@ -6,7 +6,7 @@ test("notifyArgv uses fixed text, critical failures and an optional start action
   const start = ["notify-send", "-a", "MicroVMs"]
   const critical = start.concat(["-u", "critical"])
   const started = { kind: "started", name: "t1", stdout: "command output" }
-  eq(Model.notifyArgv(started, true), start.concat(["--wait", "-A", "console=Open console", "t1 is running"]))
+  eq(Model.notifyArgv(started, true), ["timeout", "300"].concat(start, ["--wait", "-A", "console=Open console", "t1 is running"]))
   eq(Model.notifyArgv(started, false), start.concat(["t1 is running"]))
   eq(Model.notifyArgv({ kind: "startFailed", name: "t1", code: 3, stderr: "command output" }, true),
     critical.concat(["t1 failed to start (exit 3)"]))

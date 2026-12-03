@@ -644,7 +644,7 @@ Singleton {
 
   function launchConsole(target) {
     if (!target) return false
-    if (clientsProcess.running) return true
+    if (clientsProcess.running || focusProcess.running) return true
     if ((root.consoleLaunching[target.appId] || 0) > Date.now()) return true
     root.consoleRequest = target
     clientsProcess.command = Model.clientsArgv()

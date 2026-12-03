@@ -150,9 +150,11 @@ FocusScope {
     var next = Object.assign({}, root.form)
     next[key] = value
     if (key === "kind" && value === "permanent") root.suggested = ""
-    if (key === "template" && root.suggested !== "") {
+    // Follow only a complete, known template: a cleared or half-typed one keeps
+    // the current name and its ownership, and redraws nothing.
+    if (key === "template" && root.suggested !== "" && Model.isTemplate(value, root.templates)) {
       var followed = Model.followSuggestion(next, root.suggested, MicrovmState.allRows)
-      if (followed !== next.name || followed !== root.form.name) {
+      if (followed !== "" && followed !== next.name) {
         next.name = followed
         root.suggested = followed
         root.form = next

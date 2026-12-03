@@ -405,3 +405,12 @@ test("followSuggestion updates the old suggestion and keeps a user-entered name"
   eq(Model.followSuggestion({ template: "python", name: "shell-1" }, "shell-1", rows), "python-2")
   eq(Model.followSuggestion({ template: "python", name: "my-vm" }, "shell-1", rows), "my-vm")
 })
+
+test("only a complete, known template moves the suggested name (#61 review)", () => {
+  const rows = [{ kind: "disposable", name: "shell-1" }]
+  // isTemplate is what CreateForm checks before following.
+  ok(!Model.isTemplate("", TEMPLATES))
+  ok(!Model.isTemplate("p", TEMPLATES))
+  eq(Model.followSuggestion({ name: "shell-2", template: "python" }, "shell-2", rows), "python-1")
+  eq(Model.followSuggestion({ name: "mine", template: "python" }, "shell-2", rows), "mine")
+})

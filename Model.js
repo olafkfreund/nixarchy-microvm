@@ -1477,7 +1477,8 @@ function notifyArgv(event, withAction) {
   if (!event || !isReportedName(event.name)) return null
   var argv = ["notify-send", "-a", "MicroVMs"]
   if (event.kind === "started") {
-    if (withAction === true) argv.push("--wait", "-A", "console=Open console")
+    // The wait ends by itself after 5 minutes, so a waiting slot is always released.
+    if (withAction === true) argv = ["timeout", "300"].concat(argv, ["--wait", "-A", "console=Open console"])
     return argv.concat([event.name + " is running"])
   }
   argv.push("-u", "critical")

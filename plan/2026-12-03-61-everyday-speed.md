@@ -338,6 +338,29 @@ a failed start (a bad template set with `set-template`).
 
 **Check:** `nix flake check` (`docs-sync`).
 
+## Deviations recorded during implementation
+
+- **Step 1 (Codex, lead):** `glyphLabel` takes a plain object, not
+  destructured parameters, to match the rest of `Model.js`. `logsArgv` and
+  the secret terminal now pass full app ids to `tui`.
+- **Step 4 (lead):** the row entry keeps its name `console_(row)`.
+  `launchConsole(target)` is added beside it rather than renaming it to
+  `openConsole`. Focus success is `Model.focusOk(code, stdout)`, which needs
+  exit 0 and `ok`.
+- **Step 3 (lead):** the target for a just-started VM comes from
+  `Model.startedConsoleTarget(name)`, since its row still says stopped.
+- **Steps 5 and 6 (Claude worker):** the stream knows its VM through
+  `streamVm`, set by every stream start. `Menu.qml` needed no change, because
+  `settingsFor` reads the manifest defaults, which include the new keys.
+- **agy's diff review (lead):**
+  - The template follow only moves on a complete, known template, and never
+    blanks the name.
+  - `p` with the help sheet open closes the sheet.
+  - A console request while a focus runs is dropped.
+  - A waiting notification runs under `timeout 300`, so its slot is
+    released. A `notify-send` missing from `PATH` would still hold a slot
+    until the shell restarts; it is listed as a requirement in the README.
+
 ## Tests
 
 ```bash

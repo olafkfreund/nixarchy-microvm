@@ -445,9 +445,9 @@ FocusScope {
       }
       return
     }
-    if (key === "p") { if (root.listActions.presetPick) root.presetArmed = true; return }
     if (key === "?") { root.helpOpen = !root.helpOpen; return }
     if (root.helpOpen) { root.helpOpen = false; return }
+    if (key === "p") { if (root.listActions.presetPick) root.presetArmed = true; return }
     if (key === "/") { filterField.forceActiveFocus(); return }
     if (key === "u") { MicrovmState.refresh(); MicrovmState.readPresets(); return }
     if (key === "v") { root.view = root.view === "overview" ? "list" : "overview"; return }
