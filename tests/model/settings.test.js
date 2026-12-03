@@ -52,7 +52,7 @@ test("settingsFor never mutates the defaults it is given", () => {
 })
 
 test("upstreamFeatures reads shares and secrets from the help text", () => {
-  eq(Model.upstreamFeatures("  nixarchy vm create <name> [--template t]\n"), { shares: false, secrets: false })
-  eq(Model.upstreamFeatures(""), { shares: false, secrets: false })
-  eq(Model.upstreamFeatures("  nixarchy vm create <name> [--share h:g[:rw]]\n  nixarchy vm secret import <vm> NAME --stdin\n"), { shares: true, secrets: true })
+  eq(Model.upstreamFeatures("  nixarchy vm create <name> [--template t]\n"), { shares: false, secrets: false, forwarding: [] })
+  eq(Model.upstreamFeatures(""), { shares: false, secrets: false, forwarding: [] })
+  eq(Model.upstreamFeatures("  nixarchy vm create <name> [--share h:g[:rw]]\n  nixarchy vm secret import <vm> NAME --stdin\n"), { shares: true, secrets: true, forwarding: [] })
 })

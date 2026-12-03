@@ -93,6 +93,7 @@ was, on whichever row moves up into the slot.
 | `k` `↑` | From the first row, step back up into the filter |
 | `enter` `e` | Open the console in a terminal, or focus it if it is already open: one console per VM (permanent: SSH, needs a port and a key, not while a change waits for apply). On a stopped disposable VM, start it first and open the console when it is running |
 | `s` | Start it or stop it |
+| `f` | Choose signing-agent forwarding for one stopped disposable VM |
 | `r` | Restart it (disposable: stop, wait, then run it again) |
 | `l` | Follow its journal in a terminal (disposable: its log) |
 | `m` | Edit it: the template, or every field of a permanent VM |
@@ -146,6 +147,13 @@ terminal, and Ctrl-] leaves it running.
 | `enter` | Import it |
 | `C` | On Source: clear every secret of this VM |
 | `esc` | Back to the list |
+
+### Signing agents
+
+Press `f` on a stopped disposable VM, choose the SSH agent, the GPG agent or
+both, then select **Start**. Use Space to toggle a focused choice and Esc to
+cancel. The active row shows the lanes reported by the host CLI. Ordinary
+starts and restarts start without forwarding.
 
 ### The log
 

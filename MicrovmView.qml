@@ -42,6 +42,7 @@ FocusScope {
     : root.mode === "log" ? logView.implicitHeight
     : root.mode === "review" ? review.implicitHeight
     : root.mode === "secrets" ? secretsPane.implicitHeight
+    : root.mode === "forwarding" ? forwardingPane.implicitHeight
     : list.implicitHeight + (emptyState.visible ? emptyState.implicitHeight : 0)
   implicitHeight: chromeHeight + bodyNatural
   // 0 before the host has sized us -- first frame, and the keep-loaded reopen --
@@ -54,7 +55,7 @@ FocusScope {
 
   // ------------------------------------------------------------------ state
 
-  // list | form | review | log | secrets. Every mode but the list owns the
+  // list | form | review | log | secrets | forwarding. Every mode but the list owns the
   // keyboard while open.
   property string mode: "list"
   // Which host this view is in ("bar" or "menu"); it owns the agent calls it starts.
@@ -141,6 +142,7 @@ FocusScope {
   // the list. Never touches the stream or its log: a build in flight
   // survives any number of closes.
   function reset() {
+    clearForwarding()
     mode = "list"
     presetArmed = false
     view = MicrovmState.settings.overviewByDefault === true ? "overview" : "list"
@@ -174,6 +176,7 @@ FocusScope {
     else if (target === "form") createForm.focusCurrent()
     else if (target === "review") review.forceActiveFocus()
     else if (target === "secrets") secretSourceItem.forceActiveFocus()
+    else if (target === "forwarding") focusForwarding(0)
     else {
       // Taking focus away from the filter is the operation, not a tidy-up:
       // keyCatcher's `blocked` includes filterField.activeFocus, so leaving the
@@ -192,9 +195,7 @@ FocusScope {
       MicrovmState.lastError = MicrovmState.upstreamError || "checking nixarchy…"
       return
     }
-    root.mode = "form"
-    root.agentNotice = ""
-    root.helpOpen = false
+    setMode("form")
     // The form binds agentError; clearing it there would break the binding
     // (#7). #23 owns the agent's lifecycle, so this goes through its API
     // rather than writing the property directly.
@@ -205,9 +206,7 @@ FocusScope {
   // m on a row: the template of a disposable VM, every field of a
   // permanent one.
   function openEdit(row) {
-    root.mode = "form"
-    root.agentNotice = ""
-    root.helpOpen = false
+    setMode("form")
     MicrovmState.resetAgent(root.surface)
     createForm.startEdit(row)
   }
@@ -253,6 +252,7 @@ FocusScope {
     if (root.mode === "form" && next !== "form") MicrovmState.resetAgent(root.surface)
     // Whatever was typed into the secrets fields goes with the mode, a mistaken paste included.
     if (root.mode === "secrets" && next !== "secrets") { secretName.text = ""; secretRef.text = ""; root.secretProblem = "" }
+    if (root.mode === "forwarding" && next !== "forwarding") clearForwarding()
     root.mode = next
     root.agentNotice = ""
     root.helpOpen = false
@@ -262,7 +262,7 @@ FocusScope {
   // Called when the surface closes.
   function dismiss() {
     presetArmed = false
-    if (mode === "secrets") setMode("list")
+    if (mode === "secrets" || mode === "forwarding") setMode("list")
     view = "list"
     helpOpen = false
     agentNotice = ""
@@ -287,6 +287,7 @@ FocusScope {
     if (verb === "remove") { askRemove(row); return }
     if (verb === "edit") { if (Model.actionFor(row, root.features, "edit")) openEdit(row); return }
     if (verb === "secrets") { openSecrets(row); return }
+    if (verb === "startForwarding") { openForwarding(row); return }
     if (verb === "start") { if (MicrovmState.start(row) && row.kind === "disposable") setMode("log") }
     else if (verb === "startConsole") { if (MicrovmState.start(row, true)) setMode("log") }
     else if (verb === "stop") MicrovmState.stop(row)
@@ -301,6 +302,59 @@ FocusScope {
 
   function apply() {
     if (MicrovmState.apply()) root.closeRequested()
+  }
+
+  property string forwardingKey: ""
+  readonly property var forwardingRow: Model.rowByKey(MicrovmState.allRows, root.forwardingKey)
+  readonly property var forwardingAction: Model.actionFor(root.forwardingRow, root.features, "startForwarding")
+
+  function clearForwarding() {
+    root.forwardingKey = ""
+    sshLane.checked = false
+    gpgLane.checked = false
+  }
+
+  function openForwarding(row) {
+    var action = Model.actionFor(row, root.features, "startForwarding")
+    if (!action || !action.enabled) return
+    clearForwarding()
+    root.forwardingKey = row.key
+    setMode("forwarding")
+  }
+
+  function submitForwarding() {
+    if (!root.opened || root.mode !== "forwarding" || root.confirmOpen) return
+    var row = Model.rowByKey(MicrovmState.allRows, root.forwardingKey)
+    var selected = []
+    if (sshLane.visible && sshLane.checked) selected.push("ssh")
+    if (gpgLane.visible && gpgLane.checked) selected.push("gpg")
+    if (selected.length && MicrovmState.startForwarding(row, selected)) setMode("log")
+  }
+
+  function focusForwarding(direction) {
+    var controls = [sshLane, gpgLane, forwardingStart, forwardingCancel].filter(function(control) {
+      return control.visible && control.enabled
+    })
+    if (!controls.length) return
+    var current = controls.findIndex(function(control) { return control.activeFocus })
+    var next = direction === 0 || current === -1
+      ? (direction < 0 ? controls.length - 1 : 0)
+      : (current + direction + controls.length) % controls.length
+    controls[next].forceActiveFocus()
+  }
+
+  function handleForwardingKey(event) {
+    if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {
+      focusForwarding(event.key === Qt.Key_Backtab || (event.modifiers & Qt.ShiftModifier) ? -1 : 1)
+    } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+      if (forwardingStart.activeFocus && forwardingStart.enabled) submitForwarding()
+      else if (forwardingCancel.activeFocus) setMode("list")
+    } else if (event.key === Qt.Key_Escape) {
+      setMode("list")
+    } else {
+      return
+    }
+    event.accepted = true
   }
 
   // ---------------------------------------------------------- secrets
@@ -471,7 +525,7 @@ FocusScope {
     // deletes. Capital X only, and only while the offer stands.
     if (key === "X") { if (MicrovmState.escapable && !MicrovmState.streaming) MicrovmState.abandon(); return }
     // Row keys: only what actionsFor lists for the row under the cursor.
-    if ("esrlmxyt".indexOf(key) !== -1 && key.length === 1) keyAtCursor(key === "e" ? "enter" : key)
+    if ("esrlmxytf".indexOf(key) !== -1 && key.length === 1) keyAtCursor(key === "e" ? "enter" : key)
   }
 
   // The hint under the list: why the obvious key is not there for this row.
@@ -494,7 +548,10 @@ FocusScope {
     anchors.fill: parent
 
     Keys.onPressed: function(event) {
-      if (!root.confirmOpen) return
+      if (!root.confirmOpen) {
+        if (root.mode === "forwarding") root.handleForwardingKey(event)
+        return
+      }
       // ConfirmDialog.handleKey knows Escape, Left/Right/Tab/Backtab and
       // Return/Enter, and nothing else -- there is no y and no n anywhere in
       // it. The keys the docs promise have to be answered here.
@@ -809,6 +866,87 @@ FocusScope {
             opacity: 0.65
             font.family: root.fontFamily
             font.pixelSize: root.fontSize.caption
+          }
+        }
+
+        FocusScope {
+          id: forwardingPane
+          visible: root.mode === "forwarding"
+          anchors.fill: parent
+          implicitHeight: forwardingOptions.implicitHeight
+
+          Column {
+            id: forwardingOptions
+            width: parent.width
+            spacing: Style.spacing.sm
+
+            Text {
+              width: parent.width
+              text: root.forwardingRow ? "Signing agents for " + root.forwardingRow.name : "VM unavailable"
+              textFormat: Text.PlainText
+              color: root.foreground
+              font.family: root.fontFamily
+              font.pixelSize: root.fontSize.body
+              font.bold: true
+              elide: Text.ElideRight
+            }
+
+            Text {
+              width: parent.width
+              text: "Selected signing agents are available to this guest until it stops."
+              textFormat: Text.PlainText
+              color: root.dim
+              font.family: root.fontFamily
+              font.pixelSize: root.fontSize.caption
+              wrapMode: Text.WordWrap
+            }
+
+            CheckBox {
+              id: sshLane
+              visible: root.features.forwarding.indexOf("ssh") !== -1
+              text: "SSH agent"
+              palette.windowText: root.foreground
+              font.family: root.fontFamily
+              font.pixelSize: root.fontSize.caption
+              // Catch navigation before the controls apply their own key handling.
+              Keys.forwardTo: [keyRoot]
+            }
+
+            CheckBox {
+              id: gpgLane
+              visible: root.features.forwarding.indexOf("gpg") !== -1
+              text: "GPG agent"
+              palette.windowText: root.foreground
+              font.family: root.fontFamily
+              font.pixelSize: root.fontSize.caption
+              Keys.forwardTo: [keyRoot]
+            }
+
+            Row {
+              spacing: Style.spacing.sm
+              Button {
+                id: forwardingStart
+                text: "Start"
+                enabled: !!root.forwardingAction && root.forwardingAction.enabled
+                  && ((sshLane.visible && sshLane.checked) || (gpgLane.visible && gpgLane.checked))
+                foreground: root.foreground
+                fontFamily: root.fontFamily
+                fontSize: root.fontSize.caption
+                focusable: true
+                Keys.forwardTo: [keyRoot]
+                onClicked: root.submitForwarding()
+              }
+              Button {
+                id: forwardingCancel
+                text: "Cancel"
+                foreground: root.foreground
+                fontFamily: root.fontFamily
+                fontSize: root.fontSize.caption
+                focusable: true
+                Keys.forwardTo: [keyRoot]
+                onClicked: root.setMode("list")
+              }
+            }
           }
         }
 

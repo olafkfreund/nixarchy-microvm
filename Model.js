@@ -40,6 +40,7 @@ var SHORTCUTS = [
 
   { group: "VM", keys: "enter  e", text: "Open the console; on a stopped disposable VM, start it first" },
   { group: "VM", keys: "s", text: "Start it or stop it" },
+  { group: "VM", keys: "f", text: "Choose signing-agent forwarding for one disposable VM launch" },
   { group: "VM", keys: "r", text: "Restart it" },
   { group: "VM", keys: "l", text: "Follow its journal in a terminal" },
   { group: "VM", keys: "m", text: "Edit it: the template, or every field of a permanent VM" },
@@ -241,7 +242,7 @@ function parseJsonArray(raw) {
   }
 }
 
-// `nixarchy vm list --json`: [{name, template, running, dir, shares, secrets}].
+// `nixarchy vm list --json`: [{name, template, running, dir, shares, secrets, forwarding}].
 // shares: [{host, guest, mode}]; secrets: names only, never values.
 function parseShareList(list) {
   var out = []
@@ -262,6 +263,16 @@ function parseSecretList(list) {
   return out
 }
 
+var FORWARDING_LANES = ["ssh", "gpg"]
+
+function forwardingLanes(list) {
+  if (!list || typeof list !== "object" || !Number.isInteger(list.length)) return []
+  return FORWARDING_LANES.filter(function(lane) {
+    for (var i = 0; i < list.length; i++) if (list[i] === lane) return true
+    return false
+  })
+}
+
 function parseVmList(raw) {
   var out = []
   if (!isJsonList(raw)) return out
@@ -275,7 +286,8 @@ function parseVmList(raw) {
       running: item.running === true,
       dir: sanitize(item.dir, 4096),
       shares: parseShareList(item.shares),
-      secrets: parseSecretList(item.secrets)
+      secrets: parseSecretList(item.secrets),
+      forwarding: item.running === true && Array.isArray(item.forwarding) ? forwardingLanes(item.forwarding) : []
     })
   }
   return out
@@ -418,6 +430,7 @@ function disposableRows(vms) {
     row.runtime = vms[i].running ? "running" : "stopped"
     row.shares = (vms[i].shares || []).map(function(s) { return s.host + ":" + s.guest + (s.mode === "rw" ? ":rw" : "") }).join(" ")
     row.secrets = vms[i].secrets || []
+    row.forwarding = vms[i].running === true ? vms[i].forwarding || [] : []
     out.push(row)
   }
   return out
@@ -563,9 +576,15 @@ function secretsText(row) {
   return names.length ? "🔑 " + Array.prototype.join.call(names, ", ") : ""
 }
 
+function forwardingText(row) {
+  if (!row || row.kind !== "disposable" || row.runtime !== "running") return ""
+  var lanes = forwardingLanes(row.forwarding)
+  return lanes.length ? "Forwarding: " + lanes.join(", ").toUpperCase() : ""
+}
+
 var ROW_FIELDS = ["name", "kind", "template", "runtime", "ownership", "subtitle", "status",
   "sshPort", "sshKey", "memory", "cores", "shares", "line", "autostart", "pending", "up", "failing",
-  "sharesText", "secretsText"]
+  "sharesText", "secretsText", "forwardingText"]
 
 var ROW_BOOLEANS = ["autostart", "pending", "up", "failing"]
 
@@ -596,6 +615,7 @@ function rowsFor(rows, hostHome) {
     full.status = statusText(r)
     full.sharesText = sharesText(r, hostHome)
     full.secretsText = secretsText(r)
+    full.forwardingText = forwardingText(r)
     full.up = r.runtime === "running"
     full.failing = r.runtime === "failed"
     out.push(full)
@@ -678,7 +698,7 @@ function reviewCommandLines(argvs, snippet) {
 function focusTarget(state) {
   var s = state || {}
   if (s.confirmOpen) return "confirm"
-  if (s.mode === "log" || s.mode === "form" || s.mode === "review" || s.mode === "secrets") return s.mode
+  if (s.mode === "log" || s.mode === "form" || s.mode === "review" || s.mode === "secrets" || s.mode === "forwarding") return s.mode
   return "list"
 }
 
@@ -1322,7 +1342,13 @@ var FORM_FIELDS = [
 // What this nixarchy's help text offers beyond the baseline verdict.
 function upstreamFeatures(helpText) {
   var text = String(helpText || "")
-  return { shares: /--share\b/.test(text), secrets: /vm secret import/.test(text) }
+  var run = /^[ \t]*nixarchy vm run[ \t]+(?:--detach|\[--detach\])[ \t]+((?:\[--[^\[\]\s]+\][ \t]+)*)<name>(?:[ \t]{2,}[^\r\n]*)?[ \t]*\r?$/m.exec(text)
+  var options = run ? tokens(run[1]) : []
+  return {
+    shares: /--share\b/.test(text),
+    secrets: /vm secret import/.test(text),
+    forwarding: FORWARDING_LANES.filter(function(lane) { return options.indexOf("[--" + lane + "-agent]") !== -1 })
+  }
 }
 
 // `state` has agent/aiAssist and preset counts; optional rows need their source.
@@ -1540,6 +1566,16 @@ function runDetachArgv(name) {
   return isReportedName(name) ? ["nixarchy-vm", "run", "--detach", name] : null
 }
 
+function runForwardingArgv(name, selectedLanes, supportedLanes) {
+  if (typeof name !== "string" || trim(name) !== name || !isReportedName(name)) return null
+  var selected = forwardingLanes(selectedLanes)
+  var supported = forwardingLanes(supportedLanes)
+  if (!selected.length || selected.length !== selectedLanes.length ||
+      selected.some(function(lane) { return supported.indexOf(lane) === -1 })) return null
+  var flags = selected.map(function(lane) { return "--" + lane + "-agent" })
+  return ["nixarchy-vm", "run", "--detach"].concat(flags, [name])
+}
+
 function stopVmArgv(name) {
   return isReportedName(name) ? ["nixarchy-vm", "stop", name] : null
 }
@@ -1707,7 +1743,7 @@ function action(verb, key, glyph, tooltip, danger, enabled) {
 }
 
 // The one place a key's applicability is decided. `state` is
-// {mutating, upstreamOk, pkgScript, pendingSync}.
+// {mutating, upstreamOk, pkgScript, pendingSync, forwarding}.
 // A verb that does not apply to the row is absent; one that only waits
 // for the lock is present and disabled. Console, logs and copy never lock.
 function actionsFor(row, state) {
@@ -1723,6 +1759,8 @@ function actionsFor(row, state) {
     if (running) out.push(action("restart", "r", Glyph.restart, "Restart, with the build log here  (r)", false, free))
     if (running) out.push(action("stop", "s", Glyph.stop, "Stop  (s)", true, free))
     else out.push(action("start", "s", Glyph.play, "Start, with the build log here  (s)", false, free))
+    if (row.runtime === "stopped" && forwardingLanes(s.forwarding).length)
+      out.push(action("startForwarding", "f", Glyph.secret, "Start with signing-agent forwarding  (f)", false, free))
     out.push(action("logs", "l", Glyph.logs, "Follow the journal  (l)", false, true))
     if (s.secrets === true) out.push(action("secrets", "t", Glyph.secret, "Secrets  (t)", false, true))
     if (!running) out.push(action("edit", "m", Glyph.edit, "Change the template  (m)", false, free))
