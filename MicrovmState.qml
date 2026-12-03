@@ -21,6 +21,7 @@ Singleton {
   readonly property int refreshIntervalSec: Math.max(5, Number(settings.refreshIntervalSec || 30))
   readonly property bool showStopped: settings.showStopped !== false
   readonly property bool aiAssist: settings.aiAssist !== false
+  readonly property bool notify: settings.notify !== false
 
   readonly property string home: Quickshell.env("HOME") || ""
   readonly property string configHome: Quickshell.env("XDG_CONFIG_HOME") || (home + "/.config")
@@ -368,7 +369,7 @@ Singleton {
   function start(row, thenConsole) {
     if (!allowed(row, "start")) return false
     if (row.kind === "permanent") return run([Model.unitArgv("start", row.name)], "starting", row.key)
-    if (!startStream(Model.runDetachArgv(row.name), "run " + row.name)) return false
+    if (!startStream(Model.runDetachArgv(row.name), "run " + row.name, row.name)) return false
     if (thenConsole === true) root.consoleAfter = Model.startedConsoleTarget(row.name)
     return true
   }
@@ -388,6 +389,7 @@ Singleton {
     if (!run([Model.stopVmArgv(row.name)], "restarting", row.key,
         { kind: "wait", then: "stream", name: row.name, since: Date.now(), resent: false })) return false
     root.streamTitle = "restart " + row.name
+    root.streamVm = row.name
     root.log = ["$ nixarchy-vm stop " + row.name]
     root.pendingLines = []
     root.streamExit = -1
@@ -421,16 +423,18 @@ Singleton {
     if (!run(argvs, "creating", key, { kind: "stream", name: name })) return false
     root.submitOwner = owner || ""
     root.streamTitle = "create " + name
+    root.streamVm = name
     root.streamExit = -1
     root.log = ["$ create " + name]
     root.pendingLines = []
     return true
   }
 
-  function beginStream(argv, title, keepLog) {
+  function beginStream(argv, title, keepLog, name) {
     root.consoleAfter = null
     root.lastError = ""
     root.streamTitle = title
+    root.streamVm = name || ""
     root.streamExit = -1
     root.log = keepLog ? Model.capLog(root.log, ["$ " + title]) : ["$ " + title]
     root.pendingLines = []
@@ -438,10 +442,10 @@ Singleton {
     return true
   }
 
-  function startStream(argv, title) {
+  function startStream(argv, title, name) {
     if (root.mutating) { root.lastError = root.busyText(); return false }
     if (!argv) return false
-    return root.beginStream(argv, title, false)
+    return root.beginStream(argv, title, false, name)
   }
 
   // The end of a chained action, success or failure: everything run() set up.
@@ -458,11 +462,11 @@ Singleton {
   function advance(decision) {
     if (root.next === null) return
     var step = decision
-    if (step.do === "stream") { deadlineTimer.stop(); waitTimer.stop(); root.beginStream(Model.runDetachArgv(step.name), "run " + step.name, true) }
+    if (step.do === "stream") { deadlineTimer.stop(); waitTimer.stop(); root.beginStream(Model.runDetachArgv(step.name), "run " + step.name, true, step.name) }
     else if (step.do === "rm") { deadlineTimer.stop(); waitTimer.stop(); root.launch(actionProcess, Model.rmVmArgv(step.name)) }
     else if (step.do === "stop") root.launch(actionProcess, Model.stopVmArgv(step.name))
     else if (step.do === "wait") waitTimer.restart()
-    else if (step.do === "fail") { root.lastError = step.message; root.finishAction() }
+    else if (step.do === "fail") { root.notifyEvent(Model.timeoutNotice(root.next)); root.lastError = step.message; root.finishAction() }
     else if (step.do === "done") root.finishAction()
     root.next = step.next
   }
@@ -526,8 +530,45 @@ Singleton {
     onTriggered: {
       if (!root.next || root.next.kind !== "wait") return
       var waiting = root.next
+      root.notifyEvent(Model.timeoutNotice(waiting))
       root.abandon()
       root.lastError = Model.waitTimeoutMessage(waiting)
+    }
+  }
+
+  // Notifications only while no surface is open, and only when the setting is on.
+  // Text is a VM name and a fixed phrase (Model.notifyArgv), never command output.
+  property int notifyWaiting: 0
+  property string streamVm: ""
+  property var prevUnits: null
+
+  function notifyEvent(event) {
+    if (!event || root.active || !root.notify) return
+    if (event.kind === "started" && root.notifyWaiting < 4) {
+      var argv = Model.notifyArgv(event, true)
+      if (!argv) return
+      root.notifyWaiting += 1
+      var proc = notifier.createObject(root, { command: argv })
+      proc.name = event.name
+      proc.running = true
+      return
+    }
+    var plain = Model.notifyArgv(event, false)
+    if (plain) Quickshell.execDetached(plain)
+  }
+
+  Component {
+    id: notifier
+    Process {
+      id: waiter
+      property string name: ""
+      property bool picked: false
+      stdout: SplitParser { onRead: function(line) { if (line.trim() === "console") waiter.picked = true } }
+      onExited: {
+        if (picked) root.launchConsole(Model.startedConsoleTarget(name))
+        root.notifyWaiting = Math.max(0, root.notifyWaiting - 1)
+        destroy()
+      }
     }
   }
 
@@ -787,7 +828,14 @@ Singleton {
     // not-running for one poll, with no message. Keep the last good read and
     // say it is stale instead.
     onExited: function(code) {
-      if (code === 0) { root.units = Model.parseUnits(unitsOut.text); root.unitsStale = false }
+      if (code === 0) {
+        var read = Model.parseUnits(unitsOut.text)
+        var failed = Model.newlyFailed(root.prevUnits, read)
+        root.prevUnits = read
+        root.units = read
+        root.unitsStale = false
+        for (var i = 0; i < failed.length; i++) root.notifyEvent({ kind: "unitFailed", name: failed[i] })
+      }
       else root.unitsStale = true
     }
   }
@@ -1038,6 +1086,7 @@ Singleton {
     onExited: function(code) {
       var after = root.consoleAfter
       root.consoleAfter = null
+      if (root.streamVm !== "") root.notifyEvent(code === 0 ? { kind: "started", name: root.streamVm } : { kind: "startFailed", name: root.streamVm, code: code })
       if (code === 0 && after) root.launchConsole(after)
       root.clearBusyNotice()
       root.streamExit = code
