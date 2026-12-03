@@ -65,3 +65,21 @@ test("continueAfter: a successful re-send exit goes back to waiting (#49 review)
   eq(Model.continueAfter(resend, { type: "exit", ok: true, phase: "resend" }),
     { do: "wait", next: { kind: "wait", name: "d1", since: 0, resent: true, resending: false, afterGen: 1 } })
 })
+
+test("a restart wait streams once the list says stopped, and fails if the VM is gone (#59, step 4)", () => {
+  const wait = { kind: "wait", then: "stream", name: "t1", since: 0, resent: false, afterGen: 3 }
+  const tick = (o) => Object.assign({ type: "tick", listOk: true, listGen: 4, stopped: true, listed: true, now: 1000 }, o)
+  eq(Model.continueAfter(wait, tick({})), { do: "stream", name: "t1", next: { kind: "last", name: "t1" } })
+  eq(Model.continueAfter(wait, tick({ listed: false })).do, "fail")
+  eq(Model.continueAfter(wait, tick({ listed: false })).message, "t1 disappeared; it was not restarted")
+  // A stale list (no newer generation) keeps waiting, as delete does.
+  eq(Model.continueAfter(wait, tick({ listGen: 3 })).do, "wait")
+  eq(Model.continueAfter(wait, tick({ stopped: false })).do, "wait")
+  eq(Model.continueAfter(wait, tick({ now: 90000 })).message, "t1 did not stop within 90 s; it was not restarted")
+  eq(Model.abandonMessage(wait, "restarting"), "gave up waiting for t1; it was not restarted")
+  // Delete keeps its words, with then:"rm" or no then at all.
+  const del = { kind: "wait", then: "rm", name: "t1", since: 0, resent: false, afterGen: 3 }
+  eq(Model.continueAfter(del, tick({ listed: false })).do, "rm")
+  eq(Model.waitTimeoutMessage(del), "t1 did not stop within 90 s; nothing was deleted")
+  eq(Model.abandonMessage({ kind: "wait", name: "t1" }, "deleting"), "gave up waiting for t1; nothing was deleted")
+})

@@ -374,14 +374,21 @@ Singleton {
   }
 
   function restart(row) {
-    return allowed(row, "restart") && run([Model.unitArgv("restart", row.name)], "restarting", row.key)
+    if (!allowed(row, "restart")) return false
+    if (row.kind === "permanent") return run([Model.unitArgv("restart", row.name)], "restarting", row.key)
+    // Stop, wait for the list to say stopped, then run with the build log: one hold throughout.
+    if (!run([Model.stopVmArgv(row.name)], "restarting", row.key,
+        { kind: "wait", then: "stream", name: row.name, since: Date.now(), resent: false })) return false
+    root.log = ["$ nixarchy-vm stop " + row.name]
+    root.streamExit = -1
+    return true
   }
 
   function remove(row) {
     if (!allowed(row, "remove")) return false
     if (row.kind === "disposable" && row.runtime === "running")
       return run([Model.stopVmArgv(row.name)], "deleting", row.key,
-        { kind: "wait", name: row.name, since: Date.now(), resent: false })
+        { kind: "wait", then: "rm", name: row.name, since: Date.now(), resent: false })
     var argv = row.kind === "permanent" ? Model.optRemoveArgv(row.name) : Model.rmVmArgv(row.name)
     return run([argv], "deleting", row.key)
   }
@@ -453,7 +460,7 @@ Singleton {
     if (!root.next || root.next.kind !== "wait" || actionProcess.running) return
     root.advance(Model.continueAfter(root.next, {
       type: "tick", listOk: root.lastListOk, listGen: root.listReadGen,
-      stopped: Model.isStopped(root.vms, root.next.name), now: Date.now()
+      stopped: Model.isStopped(root.vms, root.next.name), listed: Model.isListed(root.vms, root.next.name), now: Date.now()
     }))
   }
 
@@ -507,9 +514,9 @@ Singleton {
     interval: 90000
     onTriggered: {
       if (!root.next || root.next.kind !== "wait") return
-      var name = root.next.name
+      var waiting = root.next
       root.abandon()
-      root.lastError = name + " did not stop within 90 s; nothing was deleted"
+      root.lastError = Model.waitTimeoutMessage(waiting)
     }
   }
 
@@ -566,7 +573,7 @@ Singleton {
   }
 
   function logs(row) {
-    return !!Model.actionFor(row, root.featureState, "logs") && detach(Model.logsArgv(row.name))
+    return !!Model.actionFor(row, root.featureState, "logs") && detach(Model.logsArgv(row.name, row.kind))
   }
 
   function apply() {

@@ -114,14 +114,14 @@ test("submitArgvs: edits need the upstream verdict and pkg for permanent VMs", (
 
 test("actionsFor, disposable: running has console; stopped has start and edit", () => {
   const stopped = row("disposable", "alice"), running = row("disposable", "bob")
-  eq(verbs(stopped, NONE), ["start", "edit", "remove", "copy"])
+  eq(verbs(stopped, NONE), ["start", "logs", "edit", "remove", "copy"])
   eq(Model.verbForKey(stopped, NONE, "enter"), null)
   eq(Model.verbForKey(stopped, NONE, "s"), "start")
-  eq(verbs(running, NONE), ["console", "stop", "remove", "copy"])
+  eq(verbs(running, NONE), ["console", "restart", "stop", "logs", "remove", "copy"])
   eq(Model.verbForKey(running, NONE, "enter"), "console")
-  eq(verbs(stopped, ALL), ["start", "edit", "remove", "copy"])
+  eq(verbs(stopped, ALL), ["start", "logs", "edit", "remove", "copy"])
   eq(Model.verbForKey(stopped, ALL, "enter"), null)
-  eq(verbs(running, ALL), ["console", "stop", "remove", "copy"])
+  eq(verbs(running, ALL), ["console", "restart", "stop", "logs", "remove", "copy"])
   eq(verbs(stopped, {}), ["copy"])
   eq(verbs(running, { upstreamOk: false, upstreamError: "update nixarchy" }), ["copy"])
   eq(Model.verbForKey(stopped, {}, "s"), null)
@@ -152,7 +152,7 @@ test("the lock disables mutations and nothing else", () => {
   const locked = Model.actionsFor(Object.assign({}, row("permanent", "p1"), { pending: false }), Object.assign({ mutating: true }, ALL))
   eq(locked.filter(a => a.enabled).map(a => a.verb), ["console", "logs", "copy"])
   const d = Model.actionsFor(row("disposable", "alice"), Object.assign({ mutating: true }, NONE))
-  eq(d.filter(a => a.enabled).map(a => a.verb), ["copy"])
+  eq(d.filter(a => a.enabled).map(a => a.verb), ["logs", "copy"])
   eq(Model.actionFor(row("disposable", "alice"), NONE, "remove").danger, true)
 })
 
@@ -189,7 +189,7 @@ test("listActions and removeMessage", () => {
 
 test("buttonsFor shows one button per verb", () => {
   const stopped = row("disposable", "alice")
-  eq(Model.buttonsFor(stopped, NONE).map(a => a.verb), ["start", "edit", "remove", "copy"])
+  eq(Model.buttonsFor(stopped, NONE).map(a => a.verb), ["start", "logs", "edit", "remove", "copy"])
   eq(Model.buttonsFor(Object.assign({}, row("permanent", "p1"), { pending: false }), ALL).map(a => a.verb), ["console", "restart", "stop", "logs", "edit", "remove", "copy"])
 })
 
@@ -306,4 +306,10 @@ test("createVmArgv appends one --share per share, always with a mode", () => {
   eq(four[8], "/home/user/b:/mnt/b:rw")
   eq(Model.createVmArgv("t1", "shell", TEMPLATES, "~/a:/nix", H, STATE_DIR), null)
   eq(Model.createVmArgv("t1", "shell", TEMPLATES, "nonsense", H, STATE_DIR), null)
+})
+
+test("logsArgv follows the user unit for a disposable VM (#59, step 4)", () => {
+  eq(Model.logsArgv("t1", "disposable"), ["omarchy-launch-tui", "--app-id=org.omarchy.microvm-logs", "journalctl", "--user", "-u", "nixarchy-vm-t1.service", "-n", "200", "-f"])
+  eq(Model.logsArgv("p1", "permanent"), Model.logsArgv("p1"))
+  eq(Model.logsArgv("bad name", "disposable"), null)
 })

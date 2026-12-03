@@ -39,8 +39,8 @@ var SHORTCUTS = [
 
   { group: "VM", keys: "enter  e", text: "Open the console in a terminal (permanent: SSH, needs a port and a key)" },
   { group: "VM", keys: "s", text: "Start it or stop it" },
-  { group: "VM", keys: "r", text: "Restart it (permanent)" },
-  { group: "VM", keys: "l", text: "Follow its journal in a terminal (permanent)" },
+  { group: "VM", keys: "r", text: "Restart it" },
+  { group: "VM", keys: "l", text: "Follow its journal in a terminal" },
   { group: "VM", keys: "m", text: "Edit it: the template, or every field of a permanent VM" },
   { group: "VM", keys: "x", text: "Delete it (running disposable stopped first; permanent state kept)" },
   { group: "VM", keys: "y", text: "Copy its name" },
@@ -1441,8 +1441,12 @@ function unitArgv(verb, name) {
   return ["systemctl", verb, "microvm@" + name + ".service"]
 }
 
-function logsArgv(name) {
-  return isReportedName(name) ? tui("logs", ["journalctl", "-u", "microvm@" + name, "-n", "200", "-f"]) : null
+// A disposable VM is the user unit nixarchy-vm-<name>; a permanent one is microvm@<name>.
+function logsArgv(name, kind) {
+  if (!isReportedName(name)) return null
+  return tui("logs", kind === "disposable"
+    ? ["journalctl", "--user", "-u", "nixarchy-vm-" + name + ".service", "-n", "200", "-f"]
+    : ["journalctl", "-u", "microvm@" + name, "-n", "200", "-f"])
 }
 
 // The key picked in the form may not be one ssh offers by default, so the
@@ -1527,8 +1531,10 @@ function actionsFor(row, state) {
   var running = row.runtime === "running"
   if (row.kind === "disposable") {
     if (running) out.push(action("console", "enter", Glyph.console, "Open the console  (enter)", false, true))
+    if (running) out.push(action("restart", "r", Glyph.restart, "Restart, with the build log here  (r)", false, free))
     if (running) out.push(action("stop", "s", Glyph.stop, "Stop  (s)", true, free))
     else out.push(action("start", "s", Glyph.play, "Start, with the build log here  (s)", false, free))
+    out.push(action("logs", "l", Glyph.logs, "Follow the journal  (l)", false, true))
     if (!running) out.push(action("edit", "m", Glyph.edit, "Change the template  (m)", false, free))
     out.push(action("remove", "x", Glyph.remove, "Delete, with its state  (x)", true, free))
   } else {
@@ -1639,9 +1645,14 @@ function continueAfter(next, event) {
     if (next.kind === "wait") return { do: "wait", next: next }
   } else if (next && next.kind === "wait") {
     var step = removeWaitStep(next, event.listOk, event.listGen, event.stopped, event.now)
+    if (step === "rm" && next.then === "stream") {
+      // isStopped counts a missing VM as stopped; a restart must not run what is gone.
+      if (event.listed === false) return { do: "fail", message: next.name + " disappeared; it was not restarted", next: null }
+      return { do: "stream", name: next.name, next: { kind: "last", name: next.name } }
+    }
     if (step === "rm") return { do: "rm", name: next.name, next: { kind: "last", name: next.name } }
     if (step === "resend") return { do: "stop", name: next.name, next: Object.assign({}, next, { resent: true, resending: true }) }
-    if (step === "timeout") return { do: "fail", message: next.name + " did not stop within 90 s; nothing was deleted", next: null }
+    if (step === "timeout") return { do: "fail", message: waitTimeoutMessage(next), next: null }
     return { do: "wait", next: next }
   }
   return { do: "fail", message: "invalid continuation step", next: null }
@@ -1651,9 +1662,22 @@ function continueAfter(next, event) {
 // certain that nothing was deleted (#49).
 function abandonMessage(next, pendingVerb) {
   var n = next || {}
-  if (n.kind === "wait") return "gave up waiting for " + n.name + "; nothing was deleted"
+  if (n.kind === "wait") return "gave up waiting for " + n.name + (n.then === "stream" ? "; it was not restarted" : "; nothing was deleted")
   if (n.kind === "last" && pendingVerb === "deleting") return "gave up deleting " + n.name + "; it may be partly deleted"
   return "giving up on " + (pendingVerb || "it") + " — asking it to stop"
+}
+
+// The 90 s limit on a wait, worded for what the wait was for.
+function waitTimeoutMessage(next) {
+  var n = next || {}
+  return n.name + " did not stop within 90 s; " + (n.then === "stream" ? "it was not restarted" : "nothing was deleted")
+}
+
+// Whether the list names the VM at all.
+function isListed(vms, name) {
+  var list = vms || []
+  for (var i = 0; i < list.length; i++) if (list[i] && list[i].name === name) return true
+  return false
 }
 
 // Whether a list says the VM is down: absent counts as stopped (#49).
