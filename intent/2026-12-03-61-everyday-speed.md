@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 61
 author: olafkfreund
 ---
@@ -95,11 +95,9 @@ more watching than it should.
 - **Keys:** `p` is free in every group. The `?` sheet and the README stay in
   step with `SHORTCUTS`.
 
-## Open questions
+## Decisions (owner, 2026-12-03, on the recommendations)
 
-1. **Enter on a stopped VM.** Start and then open the console, which I
-   recommend? Or start only, with the log, as `s` does?
-2. **Unit failures.** Notify only for permanent unit failures, which I
-   recommend? Or also when a disposable VM exits on its own?
-3. **The count with the bar only.** Show the running count when only the bar
-   is placed (no menu), which I recommend? Or never, keeping the glyph alone?
+1. **Enter on a stopped disposable VM** starts it, then opens its console once
+   it is up.
+2. **Unit failures:** notify only when a permanent unit enters `failed`.
+3. **The running count** shows on the bar glyph. A setting turns it off.
