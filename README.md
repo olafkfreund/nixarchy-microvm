@@ -94,6 +94,7 @@ was, on whichever row moves up into the slot.
 | `k` `↑` | From the first row, step back up into the filter |
 | `enter` `e` | Open the console in a terminal, or focus it if it is already open: one console per VM (permanent: SSH, needs a port and a key, not while a change waits for apply). On a stopped disposable VM, start it first and open the console when it is running |
 | `s` | Start it or stop it |
+| `Shift+S` | Confirm stopping every currently running agent-owned disposable VM, regardless of the filter (requires `stop-agents` support) |
 | `f` | Choose signing-agent forwarding for one stopped disposable VM |
 | `r` | Restart it (disposable: stop, wait, then run it again) |
 | `l` | Follow its journal in a terminal (disposable: its log) |

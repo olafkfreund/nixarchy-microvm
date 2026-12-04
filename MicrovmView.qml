@@ -524,6 +524,14 @@ FocusScope {
     // Above the row keys so it can never be read as a lower-case x, which
     // deletes. Capital X only, and only while the offer stands.
     if (key === "X") { if (MicrovmState.escapable && !MicrovmState.streaming) MicrovmState.abandon(); return }
+    if (key === "S") {
+      if (!root.listActions.stopAgents) return
+      var epoch = MicrovmState.stopAgentsEpoch
+      ask(function() { MicrovmState.stopAgents(epoch) },
+        "Stop all currently running agent-owned disposable VMs? The host selects them when you confirm, regardless of the filter.",
+        "Stop agent VMs")
+      return
+    }
     // Row keys: only what actionsFor lists for the row under the cursor.
     if ("esrlmxytf".indexOf(key) !== -1 && key.length === 1) keyAtCursor(key === "e" ? "enter" : key)
   }

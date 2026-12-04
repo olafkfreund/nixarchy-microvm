@@ -166,6 +166,12 @@ disposable VMs. Both the list and the overview show `Agent · <owner>` when
 nixarchy reports an owner. Older CLIs that omit owner metadata still list those
 VMs without the label. The owner label and filter are for inventory only.
 
+When the host CLI advertises `stop-agents`, press Shift+S with the filter box
+unfocused in either the list or the overview. The question defaults to
+**Cancel**. If you confirm, the host selects every agent-owned disposable VM
+running at that moment, regardless of the filter. The plugin shows any
+reported failure and refreshes the shared list.
+
 ## The overview
 
 Press `v` in the list (with the filter not focused) to switch between the list

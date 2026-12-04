@@ -69,6 +69,19 @@ test("v switches the overview and is on the sheet (#53)", () => {
   ok(Model.SHORTCUTS.some(s => s.keys.split(/\s+/).includes("v")), "the sheet lost: v")
 })
 
+test("Shift+S is a confirmed list action and s still operates on a row (#59)", () => {
+  const src = fs.readFileSync(path.join(ROOT, "MicrovmView.qml"), "utf8")
+  ok(src.includes('key === "S"'), "the view binds uppercase S")
+  ok(src.includes("root.listActions.stopAgents"), "the view checks list eligibility")
+  ok(Model.SHORTCUTS.some(s => s.group === "All VMs" && s.keys === "shift+s"))
+  const stopped = Model.disposableRows([{ name: "vm1", running: false }])[0]
+  const running = Model.disposableRows([{ name: "vm1", running: true }])[0]
+  const features = { upstreamOk: true, stopAgents: true }
+  eq(Model.verbForKey(stopped, features, "s"), "start")
+  eq(Model.verbForKey(running, features, "s"), "stop")
+  eq(Model.verbForKey(running, features, "S"), null)
+})
+
 test("the sheet describes Enter on a stopped VM and the preset shortcut", () => {
   eq(Model.SHORTCUTS.find(s => s.group === "VM" && s.keys === "enter  e").text,
     "Open the console; on a stopped disposable VM, start it first")

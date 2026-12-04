@@ -53,6 +53,7 @@ var SHORTCUTS = [
   { group: "All VMs", keys: "1-9", text: "With no VMs: create from that preset" },
   { group: "All VMs", keys: "i", text: "Describe a VM to the default agent (opens at the description)" },
   { group: "All VMs", keys: "a", text: "Apply queued changes: nixarchy-apply in a terminal" },
+  { group: "All VMs", keys: "shift+s", text: "Confirm stopping all running agent-owned VMs (when supported)" },
 
   { group: "Panel", keys: "o", text: "Show the build log" },
   { group: "Panel", keys: "u", text: "Refresh now" },
@@ -1356,11 +1357,14 @@ function upstreamFeatures(helpText) {
   var text = String(helpText || "")
   var run = /^[ \t]*nixarchy vm run[ \t]+(?:--detach|\[--detach\])[ \t]+((?:\[--[^\[\]\s]+\][ \t]+)*)<name>(?:[ \t]{2,}[^\r\n]*)?[ \t]*\r?$/m.exec(text)
   var options = run ? tokens(run[1]) : []
-  return {
+  var features = {
     shares: /--share\b/.test(text),
     secrets: /vm secret import/.test(text),
     forwarding: FORWARDING_LANES.filter(function(lane) { return options.indexOf("[--" + lane + "-agent]") !== -1 })
   }
+  if (/^[ \t]*nixarchy vm stop-agents(?:[ \t]{2,}[A-Za-z][^\r\n]*)?[ \t]*\r?$/m.test(text))
+    features.stopAgents = true
+  return features
 }
 
 // `state` has agent/aiAssist and preset counts; optional rows need their source.
@@ -1590,6 +1594,10 @@ function runForwardingArgv(name, selectedLanes, supportedLanes) {
 
 function stopVmArgv(name) {
   return isReportedName(name) ? ["nixarchy-vm", "stop", name] : null
+}
+
+function stopAgentsArgv() {
+  return ["nixarchy-vm", "stop-agents"]
 }
 
 function rmVmArgv(name) {
@@ -1846,7 +1854,8 @@ function listActions(state, c, presetCount) {
     // schemaLoaded false means schema.json could not be read, so the reply
     // could never be validated: offering i would be offering a dead key.
     assist: !!s.upstreamOk && !!s.agent && s.aiAssist !== false && s.schemaLoaded !== false,
-    apply: !!s.upstreamOk && !!s.pkgScript && (counts.pending > 0 || s.serviceQueued === true)
+    apply: !!s.upstreamOk && !!s.pkgScript && (counts.pending > 0 || s.serviceQueued === true),
+    stopAgents: !!s.upstreamOk && s.stopAgents === true && !s.mutating
   }
 }
 

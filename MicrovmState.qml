@@ -148,6 +148,7 @@ Singleton {
   property var templates: []
   property var sshKeys: []
 
+  readonly property var helpFeatures: Model.upstreamFeatures(root.helpText)
   readonly property var featureState: ({
     mutating: root.mutating,
     upstreamOk: root.upstreamReady && root.upstreamError === "",
@@ -158,9 +159,10 @@ Singleton {
     schemaLoaded: root.schemaText !== "",
     serviceQueued: root.pending.service === true,
     pendingSync: root.pendingSync,
-    shares: Model.upstreamFeatures(root.helpText).shares,
-    secrets: Model.upstreamFeatures(root.helpText).secrets,
-    forwarding: root.forwardingHelpOk ? Model.upstreamFeatures(root.helpText).forwarding : [],
+    shares: root.helpFeatures.shares,
+    secrets: root.helpFeatures.secrets,
+    forwarding: root.forwardingHelpOk ? root.helpFeatures.forwarding : [],
+    stopAgents: root.forwardingHelpOk && root.helpFeatures.stopAgents === true,
     servicesRow: root.serviceHeals ? true : root.servicesRow
   })
 
@@ -353,6 +355,16 @@ Singleton {
     escapeTimer.restart()
     if (root.next && root.next.kind === "wait") deadlineTimer.restart()
     root.launch(actionProcess, argvs[0])
+    return true
+  }
+
+  // Confirmations in both surfaces share one batch epoch.
+  property int stopAgentsEpoch: 0
+
+  function stopAgents(epoch) {
+    if (epoch !== root.stopAgentsEpoch || !Model.listActions(root.featureState).stopAgents) return false
+    if (!run([Model.stopAgentsArgv()], "stopping agent VMs", "")) return false
+    root.stopAgentsEpoch++
     return true
   }
 

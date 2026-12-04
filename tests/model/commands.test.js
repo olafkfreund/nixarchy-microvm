@@ -30,6 +30,23 @@ test("optReplaceSupported: today's refusal is no, a usage line is yes", () => {
   eq(Model.pkgScriptPath(""), "")
 })
 
+test("stop-agents requires the exact global usage and takes no targets", () => {
+  const supportsBatch = help => Model.upstreamFeatures(help).stopAgents === true
+  ok(supportsBatch("  nixarchy vm stop-agents"))
+  ok(supportsBatch("Usage:\n  nixarchy vm stop-agents   Stop agent VMs\r\n"))
+  for (const line of [
+    "",
+    "  nixarchy vm stop <name>",
+    "  nixarchy vm stop-agents-other",
+    "  nixarchy vm stop-agents <name>",
+    "  nixarchy vm stop-agents   [--yes]",
+    "  Example: nixarchy vm stop-agents",
+    "  nixarchy vm stop <name>   See nixarchy vm stop-agents"
+  ]) eq(supportsBatch(line), false, line)
+  eq(Model.stopAgentsArgv(), ["nixarchy-vm", "stop-agents"])
+  eq(Model.stopAgentsArgv("a", 2), ["nixarchy-vm", "stop-agents"])
+})
+
 test("every argv is a string array, or null on bad input", () => {
   const good = [
     Model.listArgv(), Model.templatesArgv(), Model.helpArgv(), Model.unitsArgv(), Model.defaultAgentArgv(),
@@ -209,19 +226,28 @@ test("pendingName reads the name after the row kind", () => {
 })
 
 test("listActions and removeMessage", () => {
-  eq(Model.listActions({ upstreamOk: true, agent: "claude", pkgScript: PKG }, { pending: 1 }), { create: true, presetPick: false, assist: true, apply: true })
+  eq(Model.listActions({ upstreamOk: true, agent: "claude", pkgScript: PKG }, { pending: 1 }), { create: true, presetPick: false, assist: true, apply: true, stopAgents: false })
   eq(Model.listActions({ upstreamOk: true }, {}, 2).presetPick, true)
   eq(Model.listActions({ upstreamOk: true }, {}, 0).presetPick, false)
   eq(Model.listActions({}, {}, 2).presetPick, false)
-  eq(Model.listActions({ upstreamOk: true, agent: "claude", aiAssist: false, pkgScript: PKG }, { pending: 0 }), { create: true, presetPick: false, assist: false, apply: false })
-  eq(Model.listActions({ upstreamOk: true, agent: "", pkgScript: PKG, serviceQueued: true }, {}), { create: true, presetPick: false, assist: false, apply: true })
+  eq(Model.listActions({ upstreamOk: true, agent: "claude", aiAssist: false, pkgScript: PKG }, { pending: 0 }), { create: true, presetPick: false, assist: false, apply: false, stopAgents: false })
+  eq(Model.listActions({ upstreamOk: true, agent: "", pkgScript: PKG, serviceQueued: true }, {}), { create: true, presetPick: false, assist: false, apply: true, stopAgents: false })
   eq(Model.listActions({ upstreamOk: true, agent: "claude" }, { pending: 3 }).apply, false)
-  eq(Model.listActions({ agent: "claude", pkgScript: PKG, serviceQueued: true }, { pending: 1 }), { create: false, presetPick: false, assist: false, apply: false })
+  eq(Model.listActions({ agent: "claude", pkgScript: PKG, serviceQueued: true }, { pending: 1 }), { create: false, presetPick: false, assist: false, apply: false, stopAgents: false })
   eq(Model.removeMessage(row("disposable", "alice"), "/home/user/.local/state/nixarchy/microvm/"),
     "Delete alice and everything in /home/user/.local/state/nixarchy/microvm/alice? Stop it first if it is running.")
   eq(Model.removeMessage(row("disposable", "bob"), "/home/user/.local/state/nixarchy/microvm/"),
     "Stop and delete bob, and everything in /home/user/.local/state/nixarchy/microvm/bob?")
   ok(Model.removeMessage(row("permanent", "p1"), "").indexOf("/var/lib/microvms/p1 stay until you apply") !== -1)
+})
+
+test("stop-agents eligibility uses live capability and lock regardless of inventory", () => {
+  const capable = { upstreamOk: true, stopAgents: true }
+  eq(Model.listActions(capable).stopAgents, true)
+  eq(Model.listActions(capable, { running: 0 }).stopAgents, true)
+  eq(Model.listActions({ ...capable, stopAgents: false }, { running: 5 }).stopAgents, false)
+  eq(Model.listActions({ ...capable, mutating: true }).stopAgents, false)
+  eq(Model.listActions({ ...capable, upstreamOk: false }).stopAgents, false)
 })
 
 test("buttonsFor shows one button per verb", () => {
