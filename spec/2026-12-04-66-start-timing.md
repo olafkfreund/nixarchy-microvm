@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 66
 intent: intent/2026-12-04-66-start-timing.md
 ---
