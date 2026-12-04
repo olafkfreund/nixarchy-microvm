@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 66
 author: olafkfreund
 ---
@@ -57,3 +57,9 @@ from the UI:
 2. **Whether to also hint `prebuild`** when a VM keeps starting from
    `flake`: "add it to vm.prebuild". I suggest no: one fixed phrase at most,
    and it can come later.
+
+## Decisions (owner, on approval)
+
+The open questions were settled as suggested: one line on the overview card,
+and a dim suffix on the list row only when the last start came from `flake`.
+There is no `prebuild` hint for now.
