@@ -318,7 +318,7 @@ Item {
       Text {
         width: parent.width
         height: root.lineHeight
-        text: card.info.configText
+        text: Model.join([card.info.configText, card.row.timingText], " · ")
         textFormat: Text.PlainText
         color: root.dim
         font.family: root.fontFamily
@@ -501,7 +501,7 @@ Item {
 
         Text {
           width: parent.width
-          text: Model.join([rowSurface.row.sharesText, rowSurface.row.secretsText, rowSurface.row.forwardingText], "  ")
+          text: Model.join([rowSurface.row.sharesText, rowSurface.row.secretsText, rowSurface.row.forwardingText, rowSurface.row.slowStartText], "  ")
           textFormat: Text.PlainText
           visible: text !== ""
           color: root.dim

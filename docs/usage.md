@@ -190,7 +190,14 @@ Each card shows:
 - `configured <memory> · <cores> cores` when the VM's size is known. A
   non-running VM with an unapplied change adds `(pending)`; a running VM with a
   pending edit hides the configured line until you apply, because the new size
-  is not what is running.
+  is not what is running;
+- for a disposable VM that has run, `last start <s> · prebuilt` or `· flake`:
+  how long its last `nixarchy vm run` took to build and start. `prebuilt`
+  means the runner came from the system (`programs.nixarchy.vm.prebuild`);
+  `flake` means it was evaluated from nixarchy's flake, which takes several
+  seconds. The list shows the same text under a VM only when it came from
+  `flake`, so slow starts stand out. Hosts before nixarchy#2088 report no
+  timing, and nothing is shown.
 
 The header shows `host <used> used · VMs <share> · <n> running`, with `· <n>
 pending` and `· <n> failed` when there are any.
