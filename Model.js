@@ -274,6 +274,19 @@ function forwardingLanes(list) {
   })
 }
 
+// The last run's timing (nixarchy#2088): {build_ms, start_ms, source, at}.
+// Only the known shape passes; anything else, or an older host, is null.
+function timingMs(n) {
+  return typeof n === "number" && isFinite(n) && n >= 0 && n < 1e7
+}
+
+function parseTiming(t) {
+  if (!t || typeof t !== "object" || !timingMs(t.build_ms) || !("start_ms" in t)) return null
+  if (t.start_ms !== null && !timingMs(t.start_ms)) return null
+  if (t.source !== "prebuilt" && t.source !== "flake") return null
+  return { buildMs: t.build_ms, startMs: t.start_ms, source: t.source }
+}
+
 function parseVmOwner(owner) {
   return typeof owner === "string" && trim(owner)
     && !/[\u0000-\u001f\u007f-\u009f\u2028-\u202e\u2066-\u2069]/.test(owner) ? owner : ""
@@ -294,7 +307,8 @@ function parseVmList(raw) {
       shares: parseShareList(item.shares),
       secrets: parseSecretList(item.secrets),
       forwarding: item.running === true && Array.isArray(item.forwarding) ? forwardingLanes(item.forwarding) : [],
-      owner: parseVmOwner(item.owner)
+      owner: parseVmOwner(item.owner),
+      timing: parseTiming(item.timing)
     })
   }
   return out
@@ -426,6 +440,7 @@ function baseRow(kind, name) {
     autostart: true,
     shares: "",
     secrets: [],
+    timing: null,
     line: ""
   }
 }
@@ -440,6 +455,7 @@ function disposableRows(vms) {
     row.shares = (vms[i].shares || []).map(function(s) { return s.host + ":" + s.guest + (s.mode === "rw" ? ":rw" : "") }).join(" ")
     row.secrets = vms[i].secrets || []
     row.forwarding = vms[i].running === true ? vms[i].forwarding || [] : []
+    row.timing = vms[i].timing || null
     out.push(row)
   }
   return out
@@ -594,9 +610,21 @@ function forwardingText(row) {
   return lanes.length ? "Forwarding: " + lanes.join(", ").toUpperCase() : ""
 }
 
+// "last start 0.3 s · prebuilt": build plus start (an attached run has no start).
+function timingText(t) {
+  if (!t) return ""
+  var s = (t.buildMs + (t.startMs || 0)) / 1000
+  return "last start " + (s < 100 ? s.toFixed(1) : String(Math.round(s))) + " s · " + t.source
+}
+
+// The list row only flags a start that went through the flake.
+function slowStartText(t) {
+  return t && t.source === "flake" ? timingText(t) : ""
+}
+
 var ROW_FIELDS = ["name", "kind", "template", "runtime", "ownership", "subtitle", "status",
   "sshPort", "sshKey", "memory", "cores", "shares", "line", "autostart", "pending", "up", "failing",
-  "sharesText", "secretsText", "forwardingText", "owner", "ownerText"]
+  "sharesText", "secretsText", "forwardingText", "owner", "ownerText", "timingText", "slowStartText"]
 
 var ROW_BOOLEANS = ["autostart", "pending", "up", "failing"]
 
@@ -628,6 +656,8 @@ function rowsFor(rows, hostHome) {
     full.sharesText = sharesText(r, hostHome)
     full.secretsText = secretsText(r)
     full.forwardingText = forwardingText(r)
+    full.timingText = timingText(r.timing)
+    full.slowStartText = slowStartText(r.timing)
     full.ownerText = r.owner ? "Agent · " + r.owner : ""
     full.up = r.runtime === "running"
     full.failing = r.runtime === "failed"
