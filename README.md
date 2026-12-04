@@ -39,7 +39,8 @@ The walkthrough, from install to troubleshooting, is
 - **Lists both kinds.** Disposable VMs come from `nixarchy vm list`, permanent
   ones from `systemctl` and from the lines in `apps.nix`. Running ones come
   first, a failed unit shows red, a line not yet applied says *pending apply*.
-  Each row carries a kind badge and its template.
+  Each row carries a kind badge and its template. Agent-owned disposable VMs
+  show `Agent · <owner>` when nixarchy reports their owner.
 - **Knows what it may touch.** A permanent VM's line is *managed* when this
   plugin wrote it and can read it back; a line you edited by hand, or a machine
   declared elsewhere in your flake, is shown but never rewritten.
@@ -89,7 +90,7 @@ was, on whichever row moves up into the slot.
 | Key | Does |
 | --- | --- |
 | `j` `k` `↑` `↓` | Move the cursor down / up |
-| `/` | Jump into the filter box |
+| `/` | Jump into the filter box. Type `/agent` there to show agent-owned disposable VMs |
 | `k` `↑` | From the first row, step back up into the filter |
 | `enter` `e` | Open the console in a terminal, or focus it if it is already open: one console per VM (permanent: SSH, needs a port and a key, not while a change waits for apply). On a stopped disposable VM, start it first and open the console when it is running |
 | `s` | Start it or stop it |

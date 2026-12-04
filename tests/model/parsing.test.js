@@ -9,6 +9,15 @@ test("parseVmList reads JSON only and preserves the state directory", () => {
   ok(Model.isJsonList("  " + LIST_JSON))
 })
 
+test("parseVmList preserves single-line owner labels and rejects invalid metadata", () => {
+  eq(Model.parseVmList(LIST_JSON).map(v => v.owner), ["", ""])
+  const valid = ["agent.session-1", "Agent α", "  <b>agent</b> & helper  "]
+  const invalid = [null, false, 42, {}, ["agent"], "", "   ", "agent\nnext", "agent\r",
+    "\tagent", "a\u0000b", "a\u007fb", "a\u0085b", "a\u2028b", "a\u2029b", "a\u202eb", "a\u2066b"]
+  const raw = JSON.stringify(valid.concat(invalid).map(owner => ({ name: "vm", owner })))
+  eq(Model.parseVmList(raw).map(v => v.owner), valid.concat(invalid.map(() => "")))
+})
+
 test("isTooOldList spots non-JSON output from an old nixarchy", () => {
   ok(Model.isTooOldList(LIST_TEXT))
   ok(Model.isTooOldList("No VMs yet.\n"))
@@ -27,7 +36,7 @@ test("parseVmList returns [] for no VMs, garbage, and rows it cannot act on", ()
   eq(Model.parseVmList('{"name":"x"}'), [])
   eq(Model.parseVmList("  bad name        template=shell      stopped\n"), [])
   eq(Model.parseVmList(JSON.stringify([{ name: "a;b", template: "shell", running: false }])), [])
-  eq(Model.parseVmList(JSON.stringify([{ name: "ok", template: "$(id)", running: "yes" }])), [{ name: "ok", template: "?", running: false, dir: "", shares: [], secrets: [], forwarding: [] }])
+  eq(Model.parseVmList(JSON.stringify([{ name: "ok", template: "$(id)", running: "yes" }])), [{ name: "ok", template: "?", running: false, dir: "", shares: [], secrets: [], forwarding: [], owner: "" }])
 })
 
 test("parseTemplates reads JSON only", () => {

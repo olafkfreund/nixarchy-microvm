@@ -161,6 +161,11 @@ and not whatever slid into its place. If the selected machine leaves the list �
 you deleted it, or the filter no longer matches it — the cursor stays at that
 position and takes whichever row moves up.
 
+Press `/` to focus the filter box, then type `/agent` to show only agent-owned
+disposable VMs. Both the list and the overview show `Agent · <owner>` when
+nixarchy reports an owner. Older CLIs that omit owner metadata still list those
+VMs without the label. The owner label and filter are for inventory only.
+
 ## The overview
 
 Press `v` in the list (with the filter not focused) to switch between the list

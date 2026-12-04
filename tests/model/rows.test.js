@@ -100,6 +100,33 @@ test("filterRows matches name, template and kind, case-insensitively", () => {
   eq(Model.filterRows(rows, "  ").length, rows.length)
 })
 
+test("rowRecord keeps the literal owner label on disposable rows", () => {
+  const owner = "<b>agent</b> & helper"
+  const vms = Model.parseVmList(JSON.stringify([{ name: "owned", owner }]))
+  const rows = Model.rowsFor(Model.disposableRows(vms).concat(disposable(), permanent()))
+  const records = rows.map(Model.rowRecord)
+  const owned = records.find(r => r.name === "owned")
+  eq([owned.owner, owned.ownerText], [owner, "Agent · " + owner])
+  ok(records.filter(r => r.name !== "owned").every(r => r.owner === "" && r.ownerText === ""))
+})
+
+test("filterRows accepts only the exact trimmed /agent token for ownership", () => {
+  const vms = Model.parseVmList(JSON.stringify([
+    { name: "owned", owner: "runner", running: true },
+    { name: "stopped", owner: "runner" },
+    { name: "agent-by-name" },
+    { name: "invalid", owner: "\nrunner" }
+  ]))
+  const rows = Model.rowsFor(Model.disposableRows(vms).concat(disposable(), permanent()))
+  const names = query => Model.rowNames(Model.filterRows(rows, query))
+  eq(names("  /agent  "), ["owned", "stopped"])
+  eq(names("/AGENT"), [])
+  eq(names("/agent owned"), [])
+  eq(names("agent"), ["agent-by-name"])
+  eq(names("runner"), [])
+  eq(names("BOB"), ["bob"])
+})
+
 test("rowRecord types every field", () => {
   const rec = Model.rowRecord({ key: "k", name: "n", up: "yes", memory: 4096 })
   eq(rec.up, false)

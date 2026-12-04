@@ -273,6 +273,11 @@ function forwardingLanes(list) {
   })
 }
 
+function parseVmOwner(owner) {
+  return typeof owner === "string" && trim(owner)
+    && !/[\u0000-\u001f\u007f-\u009f\u2028-\u202e\u2066-\u2069]/.test(owner) ? owner : ""
+}
+
 function parseVmList(raw) {
   var out = []
   if (!isJsonList(raw)) return out
@@ -287,7 +292,8 @@ function parseVmList(raw) {
       dir: sanitize(item.dir, 4096),
       shares: parseShareList(item.shares),
       secrets: parseSecretList(item.secrets),
-      forwarding: item.running === true && Array.isArray(item.forwarding) ? forwardingLanes(item.forwarding) : []
+      forwarding: item.running === true && Array.isArray(item.forwarding) ? forwardingLanes(item.forwarding) : [],
+      owner: parseVmOwner(item.owner)
     })
   }
   return out
@@ -410,6 +416,7 @@ function baseRow(kind, name) {
     template: "",
     runtime: "none",
     ownership: kind === "disposable" ? "state" : "flake",
+    owner: "",
     pending: false,
     sshPort: "",
     sshKey: "",
@@ -427,6 +434,7 @@ function disposableRows(vms) {
   for (var i = 0; i < (vms || []).length; i++) {
     var row = baseRow("disposable", vms[i].name)
     row.template = vms[i].template
+    row.owner = vms[i].owner || ""
     row.runtime = vms[i].running ? "running" : "stopped"
     row.shares = (vms[i].shares || []).map(function(s) { return s.host + ":" + s.guest + (s.mode === "rw" ? ":rw" : "") }).join(" ")
     row.secrets = vms[i].secrets || []
@@ -521,12 +529,15 @@ function rowByName(rows, kind, name) {
 }
 
 function filterRows(rows, query) {
-  var q = trim(query).toLowerCase()
+  var q = trim(query)
   if (!q) return (rows || []).slice()
+  var agentOnly = q === "/agent"
+  q = q.toLowerCase()
   var out = []
   for (var i = 0; i < (rows || []).length; i++) {
     var r = rows[i]
-    if ((r.name + " " + r.template + " " + r.kind).toLowerCase().indexOf(q) !== -1) out.push(r)
+    if (agentOnly ? r.kind === "disposable" && r.owner
+        : (r.name + " " + r.template + " " + r.kind).toLowerCase().indexOf(q) !== -1) out.push(r)
   }
   return out
 }
@@ -584,7 +595,7 @@ function forwardingText(row) {
 
 var ROW_FIELDS = ["name", "kind", "template", "runtime", "ownership", "subtitle", "status",
   "sshPort", "sshKey", "memory", "cores", "shares", "line", "autostart", "pending", "up", "failing",
-  "sharesText", "secretsText", "forwardingText"]
+  "sharesText", "secretsText", "forwardingText", "owner", "ownerText"]
 
 var ROW_BOOLEANS = ["autostart", "pending", "up", "failing"]
 
@@ -616,6 +627,7 @@ function rowsFor(rows, hostHome) {
     full.sharesText = sharesText(r, hostHome)
     full.secretsText = secretsText(r)
     full.forwardingText = forwardingText(r)
+    full.ownerText = r.owner ? "Agent · " + r.owner : ""
     full.up = r.runtime === "running"
     full.failing = r.runtime === "failed"
     out.push(full)

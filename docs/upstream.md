@@ -15,3 +15,9 @@ Probes:
 - Signing forwarding (#2027): the run usage in `nixarchy-vm help` advertises the supported `--ssh-agent` and `--gpg-agent` flags. Running disposable rows report active `ssh` and `gpg` lanes in the JSON `forwarding` array.
 - `opt replace`: when nixarchy.pkg is present, `nixarchy-pkg opt replace` with no arguments prints a usage line rather than an unknown-action error.
 - `nixarchy-service-enable --help` (#843): the reply has `usage: nixarchy-service-enable` and mentions a missing row.
+
+Agent inventory uses the optional `owner` string on disposable rows from
+`nixarchy-vm list --json` (nixarchy #2029). A nonempty, single-line owner without
+control characters supplies the plain-text `Agent · <owner>` label and makes
+the row match `/agent`. Missing or invalid metadata leaves a row unowned for
+display.

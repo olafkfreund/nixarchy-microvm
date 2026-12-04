@@ -273,7 +273,7 @@ Item {
       Text {
         width: parent.width
         height: root.lineHeight
-        text: Model.join([card.row.template, Model.ownershipText(card.row)], " · ")
+        text: Model.join([card.row.ownerText, card.row.template, Model.ownershipText(card.row)])
         textFormat: Text.PlainText
         color: root.dim
         font.family: root.fontFamily
@@ -490,7 +490,7 @@ Item {
 
         Text {
           width: parent.width
-          text: Model.join([rowSurface.row.template, Model.ownershipText(rowSurface.row)], " · ")
+          text: Model.join([rowSurface.row.ownerText, rowSurface.row.template, Model.ownershipText(rowSurface.row)])
           textFormat: Text.PlainText
           visible: text !== ""
           color: root.dim
