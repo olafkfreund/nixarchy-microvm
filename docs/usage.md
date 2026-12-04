@@ -245,6 +245,13 @@ and clears the readings.
    its template. `x` deletes it and its state directory, after asking (if it is
    running, `x` stops it first and then deletes it).
 
+A disposable VM's stop is bounded on hosts with nixarchy#2121: `nixarchy vm
+stop` resends the power-off every 10 seconds (one sent while the guest is still
+booting is lost) and gives up after 60 seconds with an error that names the VM.
+The error shows in the panel's log. The plugin never forces a VM down; if a
+guest will not stop, run `nixarchy vm stop --force <name>` in a terminal, which
+makes QEMU quit with no guest shutdown and can lose unwritten data.
+
 ### Restart and logs
 
 `r` on a disposable VM stops it, waits for it to be gone, and runs it again,
