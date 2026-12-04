@@ -39,6 +39,43 @@ Approved decisions, carried over from the intent and spec:
     `slowStartText`.
 - **No new process, poll or timer.**
 
+## Revisions after Codex's plan review
+
+These override the step text below where they differ.
+
+1. **Step 1 also updates `tests/model/parsing.test.js:39`.** That
+   exact-shape record gains `timing: null`. `tests/run.js` finds the new
+   file by itself.
+2. **Step 1 asserts through `rowRecord`.** Both strings must survive it
+   exactly, and a permanent row must have both as `""`. The QML views
+   receive `rowRecord` output and update only `ROW_FIELDS`
+   (`VmList.qml:65-75`); `tests/model/forwarding.test.js:60` uses the same
+   path.
+3. **Non-finite values.** `JSON.parse("1e400")` is `Infinity`, so the
+   earlier claim was wrong.
+   - Test `parseTiming` directly with `Infinity` and `NaN`, and feed
+     `parseVmList` a raw `"build_ms":1e400`.
+   - An object with `start_ms` missing (not `null`) is invalid, which keeps
+     it apart from an attached run's `null`.
+4. **Step 3 updates `README.md:282`**, which describes what the overview
+   cards show, as well as `docs/usage.md`. Both passages are read back,
+   since `nix flake check` does not check their content.
+5. **Live test.**
+   - Before anything, check that neither `t1` nor `t2` exists. Stop on a
+     collision, and remove only VMs this run created.
+   - Commands:
+
+     ```bash
+     nixarchy vm create t1 --template agent-claude && nixarchy vm run --detach t1
+     nixarchy vm create t2 --template shell && nixarchy vm run --detach t2
+     ```
+
+   - Confirm both sources with `list --json`: t1 is `prebuilt` and t2 is
+     `flake`.
+   - The row: t2 shows the suffix and t1 shows none.
+   - The card: the text matches the measured sum of `build_ms` and
+     `start_ms`, not an assumed figure.
+
 ## Steps
 
 1. **Model.** `Model.js` and a new test file `tests/model/timing.test.js`.
