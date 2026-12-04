@@ -279,7 +279,7 @@ Set these in the bar widget's settings (Super+Alt+B), or inline on its entry in
 | `showStopped` | `true` | Off lists only running VMs. |
 | `hideWhenEmpty` | `false` | Hide the bar glyph while there are no VMs. |
 | `aiAssist` | `true` | Off hides the describe field and the `i` key even when the default agent supports it. |
-| `overviewByDefault` | `false` | Show VMs as cards with live memory, CPU and uptime when the panel opens. `v` switches either way. |
+| `overviewByDefault` | `false` | Show VMs as cards with live memory, CPU, uptime and a disposable VM's last start time when the panel opens. `v` switches either way. |
 | `notify` | `true` | Send a notification when a VM starts, a start fails, a delete gives up or a permanent unit fails, only while no panel or menu is open. |
 | `showCount` | `true` | Show the running count beside the bar icon. Off hides only the number; `•` and `…` stay. |
 
