@@ -298,6 +298,6 @@ issue number.
 ## Known follow-ups
 
 - codex as an assist agent, once a no-tools mode is verified by behaviour.
-- Disposable rename, per-VM memory and cores, and `r` for disposable VMs.
+- Disposable rename, and per-VM memory and cores.
 - nixarchy#843 in `docs/upstream.md`: detected at runtime until it ships.
-- Wire p620 to this flake.
+- A forced stop (`X`) for disposable VMs, now that nixarchy has `vm stop --force` (nixarchy#2121).

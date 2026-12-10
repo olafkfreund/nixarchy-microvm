@@ -14,6 +14,8 @@ Probes:
 - `run --detach`, `console`, `set-template`: listed by `nixarchy-vm help`.
 - Signing forwarding (#2027): the run usage in `nixarchy-vm help` advertises the supported `--ssh-agent` and `--gpg-agent` flags. Running disposable rows report active `ssh` and `gpg` lanes in the JSON `forwarding` array.
 - Stop agent VMs (#2031): Shift+S requires the exact `nixarchy vm stop-agents` usage line in the latest successful `nixarchy-vm help` probe. The plugin invokes `nixarchy-vm stop-agents` without arguments after confirmation. The noninteractive host command selects the current running agent-owned disposable VMs and reports failures for the batch.
+- Start timing (#2088): disposable rows may carry a `timing` object (`build_ms`, `start_ms`, `source` = `prebuilt` or `flake`). It is read when present and valid, and nothing is shown otherwise; it is not probed.
+- Bounded stop (#2121): `nixarchy vm stop` gives up after 60 s instead of waiting forever, and has `--force`. The plugin needs neither: a failed stop is reported like any other failed action, and `--force` is left to the terminal. A VM run without the command owner can still report stopped while it boots (nixarchy#2134).
 - `opt replace`: when nixarchy.pkg is present, `nixarchy-pkg opt replace` with no arguments prints a usage line rather than an unknown-action error.
 - `nixarchy-service-enable --help` (#843): the reply has `usage: nixarchy-service-enable` and mentions a missing row.
 
