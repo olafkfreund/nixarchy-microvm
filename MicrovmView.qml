@@ -103,6 +103,9 @@ FocusScope {
   // it: never y (copy name in the list), a hover or a click.
   property int forceAsking: 0
   property bool forceArmed: false
+  // The Enter that answered the question, until it is released: its
+  // auto-repeat must not reach the list and act on the row under the cursor.
+  property bool swallowEnter: false
   onOpenedChanged: root.offerForce()
   onModeChanged: root.offerForce()
 
@@ -181,6 +184,7 @@ FocusScope {
     filterField.focus = false
     MicrovmState.lastError = ""
     helpOpen = false
+    swallowEnter = false   // a release lost while the surface was shut
     closeConfirm()
     Qt.callLater(root.focusForMode)
   }
@@ -483,6 +487,7 @@ FocusScope {
   function handleForceKey(event) {
     if (event.text === "n" || event.key === Qt.Key_Escape) { root.declineForce(); return }
     if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+      root.swallowEnter = true
       if (root.forceArmed && confirmDialog.selectedIndex === 1) root.confirmAccepted()
       else root.declineForce()
       return
@@ -601,6 +606,10 @@ FocusScope {
     id: keyRoot
     anchors.fill: parent
 
+    Keys.onReleased: function(event) {
+      if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && !event.isAutoRepeat) root.swallowEnter = false
+    }
+
     Keys.onPressed: function(event) {
       if (!root.confirmOpen) {
         if (root.mode === "forwarding") root.handleForwardingKey(event)
@@ -628,6 +637,7 @@ FocusScope {
         if (dy !== 0) root.moveCursor(dy)
       }
       onActivateRequested: {
+        if (root.swallowEnter) return
         if (root.presetArmed) { root.presetArmed = false; return }
         if (root.helpOpen) root.helpOpen = false
         else root.keyAtCursor("enter")

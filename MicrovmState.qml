@@ -377,8 +377,11 @@ Singleton {
   // X, on any path: a plain stop has no `next`, so `abandoning` stays false.
   property bool userAbandoned: false
 
-  // Any mutation, run() or startStream(), makes the question out of date.
+  // Any mutation, run() or startStream(), makes the question out of date, and
+  // so does a probe that no longer finds stop --force.
   onMutatingChanged: if (root.mutating) root.forceOffer = null
+  readonly property bool forceSupported: root.featureState.forceStop === true
+  onForceSupportedChanged: if (!root.forceSupported) root.forceOffer = null
 
   function offerForce(info) {
     var name = Model.forceStopOffer(info)
@@ -395,8 +398,10 @@ Singleton {
     if (root.mutating) { root.lastError = root.busyText(); return false }
     var offer = root.forceOffer
     var row = Model.rowByKey(root.allRows, "disposable:" + name)
-    if (!offer || offer.name !== name || offer.epoch !== epoch || !root.featureState.forceStop ||
-        !row || row.runtime !== "running") {
+    // A cached row after a failed list read is not proof the VM still runs.
+    if (!offer || offer.name !== name || offer.epoch !== epoch || !root.forceSupported ||
+        root.vmsStale || !row || row.runtime !== "running") {
+      root.declineForce(epoch)
       root.lastError = "that question is out of date"
       return false
     }

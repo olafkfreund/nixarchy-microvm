@@ -255,7 +255,7 @@ lost. The question opens by itself and Cancel is selected; press Right (or
 Tab) to select **Force stop**, then Enter. `y`, a click or Enter on Cancel do
 not force it, and `n` or Escape dismiss it. The plugin never forces a VM down
 without that answer. A failed stop inside `r` or `x` offers only the forced
-stop: press `r` or `x` again afterwards. Giving up with `X` offers nothing.
+stop: afterwards, `s` starts it again and `x` deletes it. Giving up with `X` offers nothing.
 
 ### Restart and logs
 
