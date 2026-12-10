@@ -91,6 +91,36 @@ FocusScope {
       if (root.opened && owner === root.surface && !root.confirmOpen)
         root.ask(function() { root.apply() }, "Apply now? nixarchy-apply rebuilds the whole system from apps.nix, in a terminal.", "Apply")
     }
+    function onForceOfferChanged() {
+      var offer = MicrovmState.forceOffer
+      if (root.forceAsking && (!offer || offer.epoch !== root.forceAsking)) root.closeConfirm()
+      root.offerForce()
+    }
+  }
+
+  // The forced-stop question (#69): the epoch being asked, 0 for none. It opens
+  // by itself, so only a keyboard move to "Force stop" and then Enter confirms
+  // it: never y (copy name in the list), a hover or a click.
+  property int forceAsking: 0
+  property bool forceArmed: false
+  // The Enter that answered the question, until it is released: its
+  // auto-repeat must not reach the list and act on the row under the cursor.
+  property bool swallowEnter: false
+  onOpenedChanged: root.offerForce()
+  onModeChanged: root.offerForce()
+
+  function offerForce() {
+    var offer = MicrovmState.forceOffer
+    if (!root.opened || root.mode !== "list" || root.confirmOpen || !offer) return
+    var name = offer.name, epoch = offer.epoch
+    ask(function() { MicrovmState.forceStop(name, epoch) }, Model.forceStopMessage(name), "Force stop")
+    root.forceAsking = epoch
+    root.forceArmed = false
+  }
+
+  function declineForce() {
+    MicrovmState.declineForce(root.forceAsking)
+    closeConfirm()
   }
   property bool helpOpen: false
 
@@ -154,6 +184,7 @@ FocusScope {
     filterField.focus = false
     MicrovmState.lastError = ""
     helpOpen = false
+    swallowEnter = false   // a release lost while the surface was shut
     closeConfirm()
     Qt.callLater(root.focusForMode)
   }
@@ -446,7 +477,27 @@ FocusScope {
   function closeConfirm() {
     root.confirmOpen = false
     root.confirmAction = null
+    root.forceAsking = 0
+    root.forceArmed = false
     Qt.callLater(root.focusForMode)
+    // A forced-stop offer waiting behind another question asks once it is gone.
+    Qt.callLater(root.offerForce)
+  }
+
+  function handleForceKey(event) {
+    if (event.text === "n" || event.key === Qt.Key_Escape) { root.declineForce(); return }
+    if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+      root.swallowEnter = true
+      if (root.forceArmed && confirmDialog.selectedIndex === 1) root.confirmAccepted()
+      else root.declineForce()
+      return
+    }
+    if (event.key === Qt.Key_Left || event.key === Qt.Key_Right || event.key === Qt.Key_Tab ||
+        event.key === Qt.Key_Backtab || event.text === "h" || event.text === "l") {
+      confirmDialog.handleKey(event)
+      root.forceArmed = confirmDialog.selectedIndex === 1
+    }
+    // Anything else, y included, does nothing.
   }
 
   function confirmAccepted() {
@@ -555,6 +606,10 @@ FocusScope {
     id: keyRoot
     anchors.fill: parent
 
+    Keys.onReleased: function(event) {
+      if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && !event.isAutoRepeat) root.swallowEnter = false
+    }
+
     Keys.onPressed: function(event) {
       if (!root.confirmOpen) {
         if (root.mode === "forwarding") root.handleForwardingKey(event)
@@ -563,6 +618,7 @@ FocusScope {
       // ConfirmDialog.handleKey knows Escape, Left/Right/Tab/Backtab and
       // Return/Enter, and nothing else -- there is no y and no n anywhere in
       // it. The keys the docs promise have to be answered here.
+      if (root.forceAsking) { root.handleForceKey(event); event.accepted = true; return }
       if (event.text === "y") { root.confirmAccepted(); event.accepted = true; return }
       if (event.text === "n") { root.closeConfirm(); event.accepted = true; return }
       if (confirmDialog.handleKey(event)) event.accepted = true
@@ -581,6 +637,7 @@ FocusScope {
         if (dy !== 0) root.moveCursor(dy)
       }
       onActivateRequested: {
+        if (root.swallowEnter) return
         if (root.presetArmed) { root.presetArmed = false; return }
         if (root.helpOpen) root.helpOpen = false
         else root.keyAtCursor("enter")
@@ -1338,8 +1395,9 @@ FocusScope {
       background: Commons.Color.popups.background
       foreground: root.foreground
       fontFamily: root.fontFamily
-      onCanceled: root.closeConfirm()
-      onConfirmed: root.confirmAccepted()
+      onCanceled: root.forceAsking ? root.declineForce() : root.closeConfirm()
+      // A click, or Enter after a hover moved the selection, never forces a stop.
+      onConfirmed: if (!root.forceAsking) root.confirmAccepted()
     }
   }
 }

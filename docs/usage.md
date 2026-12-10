@@ -248,9 +248,14 @@ and clears the readings.
 A disposable VM's stop is bounded on hosts with nixarchy#2121: `nixarchy vm
 stop` resends the power-off every 10 seconds (one sent while the guest is still
 booting is lost) and gives up after 60 seconds with an error that names the VM.
-The error shows in the panel's log. The plugin never forces a VM down; if a
-guest will not stop, run `nixarchy vm stop --force <name>` in a terminal, which
-makes QEMU quit with no guest shutdown and can lose unwritten data.
+The error shows in the panel's log. When a disposable VM's stop fails or its
+wait runs out, the plugin asks whether to force it: `nixarchy vm stop --force`
+makes QEMU quit at once, with no guest shutdown, and unsaved data in the VM is
+lost. The question opens by itself and Cancel is selected; press Right (or
+Tab) to select **Force stop**, then Enter. `y`, a click or Enter on Cancel do
+not force it, and `n` or Escape dismiss it. The plugin never forces a VM down
+without that answer. A failed stop inside `r` or `x` offers only the forced
+stop: afterwards, `s` starts it again and `x` deletes it. Giving up with `X` offers nothing.
 
 ### Restart and logs
 

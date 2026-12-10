@@ -1394,6 +1394,9 @@ function upstreamFeatures(helpText) {
   }
   if (/^[ \t]*nixarchy vm stop-agents(?:[ \t]{2,}[A-Za-z][^\r\n]*)?[ \t]*\r?$/m.test(text))
     features.stopAgents = true
+  // nixarchy#2121; the description may follow on the same line or the next.
+  if (/^[ \t]*nixarchy vm stop[ \t]+\[--force\][ \t]+<name>(?:[ \t]|\r?$)/m.test(text))
+    features.forceStop = true
   return features
 }
 
@@ -1624,6 +1627,11 @@ function runForwardingArgv(name, selectedLanes, supportedLanes) {
 
 function stopVmArgv(name) {
   return isReportedName(name) ? ["nixarchy-vm", "stop", name] : null
+}
+
+// QEMU quits at once, without a guest shutdown. Only after the user confirms.
+function forceStopVmArgv(name) {
+  return isReportedName(name) ? ["nixarchy-vm", "stop", "--force", name] : null
 }
 
 function stopAgentsArgv() {
@@ -1941,7 +1949,7 @@ function continueAfter(next, event) {
     }
     if (step === "rm") return { do: "rm", name: next.name, next: { kind: "last", name: next.name } }
     if (step === "resend") return { do: "stop", name: next.name, next: Object.assign({}, next, { resent: true, resending: true }) }
-    if (step === "timeout") return { do: "fail", message: waitTimeoutMessage(next), next: null }
+    if (step === "timeout") return { do: "fail", message: waitTimeoutMessage(next), next: null, timedOut: true }
     return { do: "wait", next: next }
   }
   return { do: "fail", message: "invalid continuation step", next: null }
@@ -1964,6 +1972,27 @@ function timeoutNotice(next) {
 function waitTimeoutMessage(next) {
   var n = next || {}
   return n.name + " did not stop within 90 s; " + (n.then === "stream" ? "it was not restarted" : "nothing was deleted")
+}
+
+// The VM a failed stop may now be forced down, or null. Only a disposable VM,
+// only when the stop itself failed or its wait ran out, never after the user
+// gave up with X. info: { key, verb, next, abandoned, timedOut, forceStop }.
+function forceStopOffer(info) {
+  var i = info || {}
+  if (i.forceStop !== true || i.abandoned === true) return null
+  var key = String(i.key || "")
+  if (key.indexOf("disposable:") !== 0) return null
+  var name = key.substring("disposable:".length)
+  if (!isReportedName(name)) return null
+  if (i.timedOut === true) return name
+  if (i.verb === "stopping") return name
+  var n = i.next || {}
+  if ((i.verb === "restarting" || i.verb === "deleting") && n.kind === "wait" && n.resending !== true) return name
+  return null
+}
+
+function forceStopMessage(name) {
+  return name + " did not stop. Force it? QEMU quits at once, without a guest shutdown: unsaved data in the VM is lost."
 }
 
 // Whether the list names the VM at all.
