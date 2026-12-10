@@ -163,6 +163,7 @@ Singleton {
     secrets: root.helpFeatures.secrets,
     forwarding: root.forwardingHelpOk ? root.helpFeatures.forwarding : [],
     stopAgents: root.forwardingHelpOk && root.helpFeatures.stopAgents === true,
+    forceStop: root.forwardingHelpOk && root.helpFeatures.forceStop === true,
     servicesRow: root.serviceHeals ? true : root.servicesRow
   })
 
@@ -348,6 +349,7 @@ Singleton {
     root.consoleAfter = null
     root.next = nextStep || null
     root.abandoning = false
+    root.userAbandoned = false
     root.escapable = false
     root.pendingVerb = verb
     root.pendingKey = key || ""
@@ -366,6 +368,39 @@ Singleton {
     if (!run([Model.stopAgentsArgv()], "stopping agent VMs", "")) return false
     root.stopAgentsEpoch++
     return true
+  }
+
+  // A disposable VM whose stop failed, offered a forced stop: { name, epoch }.
+  // Both surfaces ask the same question; the epoch makes only one answer count.
+  property var forceOffer: null
+  property int forceEpoch: 0
+  // X, on any path: a plain stop has no `next`, so `abandoning` stays false.
+  property bool userAbandoned: false
+
+  // Any mutation, run() or startStream(), makes the question out of date.
+  onMutatingChanged: if (root.mutating) root.forceOffer = null
+
+  function offerForce(info) {
+    var name = Model.forceStopOffer(info)
+    if (!name) return
+    root.forceEpoch++
+    root.forceOffer = { name: name, epoch: root.forceEpoch }
+  }
+
+  function declineForce(epoch) {
+    if (root.forceOffer && root.forceOffer.epoch === epoch) root.forceOffer = null
+  }
+
+  function forceStop(name, epoch) {
+    if (root.mutating) { root.lastError = root.busyText(); return false }
+    var offer = root.forceOffer
+    var row = Model.rowByKey(root.allRows, "disposable:" + name)
+    if (!offer || offer.name !== name || offer.epoch !== epoch || !root.featureState.forceStop ||
+        !row || row.runtime !== "running") {
+      root.lastError = "that question is out of date"
+      return false
+    }
+    return run([Model.forceStopVmArgv(name)], "force-stopping", "disposable:" + name)
   }
 
   // The row verbs. Each takes a row the list produced and asks actionsFor
@@ -486,7 +521,11 @@ Singleton {
     else if (step.do === "rm") { deadlineTimer.stop(); waitTimer.stop(); root.launch(actionProcess, Model.rmVmArgv(step.name)) }
     else if (step.do === "stop") root.launch(actionProcess, Model.stopVmArgv(step.name))
     else if (step.do === "wait") waitTimer.restart()
-    else if (step.do === "fail") { root.notifyEvent(Model.timeoutNotice(root.next)); root.lastError = step.message; root.finishAction() }
+    else if (step.do === "fail") {
+      var failedWait = root.next
+      root.notifyEvent(Model.timeoutNotice(failedWait)); root.lastError = step.message; root.finishAction()
+      if (step.timedOut) root.offerForce({ key: "disposable:" + failedWait.name, verb: "stopping", timedOut: true, forceStop: root.featureState.forceStop })
+    }
     else if (step.do === "done") root.finishAction()
     root.next = step.next
   }
@@ -552,7 +591,9 @@ Singleton {
       var waiting = root.next
       root.notifyEvent(Model.timeoutNotice(waiting))
       root.abandon()
+      root.userAbandoned = false   // the timer gave up, not the user
       root.lastError = Model.waitTimeoutMessage(waiting)
+      root.offerForce({ key: "disposable:" + waiting.name, verb: "stopping", timedOut: true, forceStop: root.featureState.forceStop })
     }
   }
 
@@ -594,6 +635,7 @@ Singleton {
 
   function abandon() {
     if (!actionProcess.running && root.next === null) return
+    root.userAbandoned = true
     if (root.next !== null) {
       // Only before rm starts is it certain that nothing was deleted.
       var why = Model.abandonMessage(root.next, root.pendingVerb)
@@ -836,6 +878,8 @@ Singleton {
       root.reachable = true
       root.listTooOld = !root.lastListOk
       root.vms = root.listTooOld ? [] : Model.parseVmList(listOut.text)
+      // isStopped counts a VM that is gone as stopped too.
+      if (root.forceOffer && !root.listTooOld && Model.isStopped(root.vms, root.forceOffer.name)) root.forceOffer = null
       root.onListResult()
       root.readStats()
     }
@@ -1053,6 +1097,8 @@ Singleton {
           why = "service queued, machine not written: " + why + " (a service with no machines is inert)"
         root.lastError = why
         root.queue = []
+        root.offerForce({ key: root.pendingKey, verb: root.pendingVerb, next: root.next,
+          abandoned: root.userAbandoned || root.abandoning, timedOut: false, forceStop: root.featureState.forceStop })
       }
       if (decision.do === "fail") root.next = null
       if (root.next === null) {
