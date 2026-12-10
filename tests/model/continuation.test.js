@@ -39,7 +39,7 @@ test("continueAfter tick needs a fresh successful stopped list", () => {
   eq(tick(true, 5, false, 2000), { do: "wait", next: wait })
   eq(tick(true, 5, true, 2000), { do: "rm", name: "d1", next: { kind: "last", name: "d1" } })
   eq(tick(false, 5, false, 30000), { do: "stop", name: "d1", next: { kind: "wait", name: "d1", since: 0, resent: true, resending: true, afterGen: 4 } })
-  eq(tick(true, 5, true, 90000), { do: "fail", message: "d1 did not stop within 90 s; nothing was deleted", next: null })
+  eq(tick(true, 5, true, 90000), { do: "fail", message: "d1 did not stop within 90 s; nothing was deleted", next: null, timedOut: true })
   for (const next of [null, { kind: "stream", name: "d1" }, { kind: "rm", name: "d1" }, { kind: "last", name: "d1" }])
     eq(Model.continueAfter(next, { type: "tick", now: 2000 }), { do: "fail", message: "invalid continuation step", next: null })
 })
