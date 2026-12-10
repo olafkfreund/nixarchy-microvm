@@ -837,6 +837,7 @@ Singleton {
       templates: Model.templateNames(root.templates),
       rows: root.allRows.map(function(r) { return r.key + " " + r.runtime + " " + r.ownership + (r.pending ? " pending" : "") }),
       lastError: root.lastError,
+      forceOffer: root.forceOffer,
       listError: root.listError,
       statsHolders: root.statsHolders,
       statsReads: root.statsReads,
