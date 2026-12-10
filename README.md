@@ -119,8 +119,13 @@ was, on whichever row moves up into the slot.
 
 | Key | Does |
 | --- | --- |
-| `y` `enter` | Answer yes |
+| `y` `enter` | Answer yes (the forced-stop question: select Force stop, then `enter`) |
 | `n` `esc` | Answer no (the default) |
+
+When a disposable VM's stop fails, the panel asks whether to force it: QEMU
+quits at once, without a guest shutdown, and unsaved data in the VM is lost.
+`y` and a click do not answer it: select Force stop with `→` or `tab`, then
+press `enter`.
 
 `s` on a stopped disposable VM starts it in the background, with its first
 build streamed into the panel. Enter on a running one opens its console in a
