@@ -193,7 +193,13 @@ var KINDS = ["disposable", "permanent"]
 // This is the rule for acting on an existing VM. Creation is stricter
 // (isVmName, in the form section), so an existing VM is never stranded.
 function isReportedName(value) {
-  return /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(String(value === undefined || value === null ? "" : value))
+  return /^[A-Za-z0-9][A-Za-z0-9_-]{0,254}$/.test(String(value === undefined || value === null ? "" : value))
+}
+
+// What the list shows: nixarchy prints one entry per state folder, so a name an
+// older nixarchy allowed is still there. Never enough to act on the VM.
+function isListedName(value) {
+  return /^[A-Za-z0-9_-]{1,255}$/.test(String(value === undefined || value === null ? "" : value))
 }
 
 function isTemplateName(value) {
@@ -306,7 +312,7 @@ function parseVmList(raw) {
   var list = parseJsonArray(raw)
   for (var i = 0; i < list.length; i++) {
     var item = list[i] || {}
-    if (!isReportedName(item.name)) continue
+    if (!isListedName(item.name)) continue
     out.push({
       name: String(item.name),
       template: isProfileName(item.template) ? String(item.template) : "?",
@@ -404,8 +410,13 @@ function parseMachineLines(text) {
 
 // `nixarchy-pkg pending`: {ok, neverApplied, count, changes: [{marker, …}]}.
 // A machine line's marker is "opt:<path>"; the service row's is ":microvm".
+// No prototype on the map: a VM called "constructor" is not a queued one.
+function emptyPending() {
+  return { ok: false, neverApplied: false, machines: Object.create(null), service: false, writing: false }
+}
+
 function parsePending(raw) {
-  var out = { ok: false, neverApplied: false, machines: {}, service: false, writing: false }
+  var out = emptyPending()
   var obj = null
   try { obj = JSON.parse(String(raw || "")) } catch (e) { return out }
   if (!obj || obj.ok !== true) return out
@@ -429,6 +440,12 @@ function parsePending(raw) {
 function pendingUnsure(state) {
   var s = state || {}
   return !s.pkgScript || !s.pending || s.pending.ok !== true || s.pending.writing === true || s.stale === true || s.sync === true
+}
+
+// Whether the bar's slow poll has to read it too, so the dot can clear.
+function pendingDue(pending, sync) {
+  var p = pending || {}
+  return sync === true || p.service === true || Object.keys(p.machines || {}).length > 0
 }
 
 // ---------------------------------------------------------------- rows
@@ -482,8 +499,10 @@ function disposableRows(vms) {
 
 // Units and apps.nix lines, joined by name. A line with no unit is a machine
 // nixarchy has not built yet (runtime "none"); a unit with no line was
-// declared somewhere this plugin cannot edit (ownership "flake").
-function permanentRows(units, machines, pending) {
+// declared somewhere this plugin cannot edit (ownership "flake"). systemd lists
+// only loaded units, so with a sure pending read (unsure === false) a line that
+// is not newly added was applied, and its machine is stopped, not unbuilt.
+function permanentRows(units, machines, pending, unsure) {
   var byName = Object.create(null)
   var fromLine = Object.create(null)
   var order = []
@@ -517,6 +536,7 @@ function permanentRows(units, machines, pending) {
     byName[name].runtime = us[u].active === "active" ? "running" : us[u].active === "failed" ? "failed" : "stopped"
   }
   var p = pending && pending.machines ? pending.machines : {}
+  function queued(name) { return Object.prototype.hasOwnProperty.call(p, name) }
   var names = Object.keys(p)
   for (var n = 0; n < names.length; n++) {
     var removed = names[n]
@@ -529,8 +549,11 @@ function permanentRows(units, machines, pending) {
   }
   var out = []
   for (var i = 0; i < order.length; i++) {
-    byName[order[i]].pending = p[order[i]] !== undefined
-    out.push(byName[order[i]])
+    var r = byName[order[i]]
+    r.pending = queued(r.name)
+    if (r.runtime === "none" && fromLine[r.name] && unsure === false && pending && pending.ok
+        && !pending.neverApplied && !(r.pending && p[r.name] === "added")) r.runtime = "stopped"
+    out.push(r)
   }
   return out
 }
@@ -1818,7 +1841,7 @@ function secretSubmitProblem(name, source, ref) {
 }
 
 function copyArgv(name) {
-  return isReportedName(name) ? ["wl-copy", "--trim-newline", name] : null
+  return isListedName(name) ? ["wl-copy", "--trim-newline", "--", name] : null
 }
 
 // The queued commands for a submitted form: one for a disposable VM, two for
@@ -1855,6 +1878,11 @@ function action(verb, key, glyph, tooltip, danger, enabled) {
   return { verb: verb, key: key, glyph: glyph, tooltip: tooltip, danger: danger === true, enabled: enabled !== false }
 }
 
+// nixarchy accepts only names that start with a letter, except in rm after --.
+function oldStyleName(row) {
+  return row.kind === "disposable" && !/^[A-Za-z]/.test(row.name)
+}
+
 // The one place a key's applicability is decided. `state` is
 // {mutating, upstreamOk, pkgScript, pendingUnsure, forwarding}.
 // A verb that does not apply to the row is absent; one that only waits
@@ -1862,7 +1890,7 @@ function action(verb, key, glyph, tooltip, danger, enabled) {
 function actionsFor(row, state) {
   if (!row) return []
   var s = state || {}
-  if (!s.upstreamOk) return [action("copy", "y", Glyph.copy, "Copy the name  (y)", false, true)]
+  if (!s.upstreamOk || oldStyleName(row)) return [action("copy", "y", Glyph.copy, "Copy the name  (y)", false, true)]
   var free = !s.mutating
   var out = []
   var running = row.runtime === "running"
@@ -1959,6 +1987,7 @@ function hiddenReason(row, state, verb) {
   if (!row) return ""
   if (row.kind === "permanent" && row.ownership === "removed") return "removed, pending apply"
   if (row.kind === "disposable") {
+    if (oldStyleName(row)) return "nixarchy no longer accepts this name; remove it with nixarchy vm rm -- " + row.name
     if (verb === "edit" && row.runtime === "running") return "stop it first to change the template"
     return ""
   }
@@ -1976,6 +2005,21 @@ function hiddenReason(row, state, verb) {
     if (verb === "edit" && !s.pkgScript) return "permanent VMs need the nixarchy.pkg plugin"
   }
   return ""
+}
+
+// The one line under the list, the first that has something to say. A finished
+// job never hides why the row's key is missing.
+function footerLine(state) {
+  var s = state || {}
+  if (!s.upstreamOk) return s.upstreamError || "checking nixarchy…"
+  if (s.presetArmed) return presetLine(s.presets || [])
+  if (s.agentNotice) return s.agentNotice
+  if (s.streaming) return s.streamTitle + " …   o to watch"
+  if (s.streamExit > 0) return s.streamTitle + " failed   o shows the log"
+  if (s.hint && s.rowPending) return s.hint + "   a applies"
+  if (s.streamExit === 0 && !s.hint) return s.streamTitle + " finished   o shows the log"
+  if (s.apply) return "queued for the next rebuild · a applies now (nixarchy-apply, in a terminal)"
+  return s.hint || ""
 }
 
 function pendingName(pendingKey) {
@@ -2447,12 +2491,33 @@ var MAX_PRESETS = 9
 var PRESET_EXAMINED = 32
 var PRESET_MAX_BYTES = 16384
 
-function presetsArgv(configHome) {
+function presetsDir(configHome) {
   var h = trim(configHome).replace(/\/+$/, "")
-  return h ? ["timeout", "2", "find", "-L", h + "/nixarchy/microvm/presets",
-    "-maxdepth", "1", "-type", "f", "-name", "*.json", "!", "-name", ".*",
+  return h ? h + "/nixarchy/microvm/presets" : ""
+}
+
+// Names first, so a folder full of files cannot use up the time for the bodies.
+function presetNamesArgv(configHome) {
+  var dir = presetsDir(configHome)
+  return dir ? ["timeout", "2", "find", "-L", dir, "-maxdepth", "1", "-type", "f",
+    "-name", "*.json", "!", "-name", ".*", "-printf", "\\036%f"] : null
+}
+
+function parsePresetNames(raw) {
+  return String(raw || "").split("\x1e").filter(function(name) {
+    return /^[^.\/][^\/]*\.json$/.test(name) && !hasControlChars(name)
+  }).sort()
+}
+
+// Null when there is nothing to read.
+function presetsArgv(configHome, names) {
+  var dir = presetsDir(configHome)
+  var files = parsePresetNames((names || []).join("\x1e")).slice(0, PRESET_EXAMINED)
+    .map(function(name) { return dir + "/" + name })
+  return dir && files.length ? ["timeout", "2", "find", "-L"].concat(files, [
+    "-maxdepth", "0", "-type", "f",
     "(", "-size", "+16k", "-printf", "\\036%f\\037\\025", "-o",
-    "-printf", "\\036%f\\037", "-exec", "cat", "{}", ";", ")"] : null
+    "-printf", "\\036%f\\037", "-exec", "cat", "{}", ";", ")"]) : null
 }
 
 function parsePreset(text) {
@@ -2493,7 +2558,8 @@ function parsePreset(text) {
   return rejected.length ? fail("wrong type: " + rejected[0]) : { ok: true, reply: reply, error: "" }
 }
 
-function parsePresets(raw) {
+// total: how many preset files there were, when only some were read.
+function parsePresets(raw, total) {
   var chunks = String(raw).split("\x1e")
   var entries = []
   for (var i = 0; i < chunks.length; i++) {
@@ -2503,7 +2569,7 @@ function parsePresets(raw) {
   entries.sort(function(a, b) { return a.file < b.file ? -1 : a.file > b.file ? 1 : 0 })
   var presets = []
   var errors = []
-  var more = Math.max(0, entries.length - PRESET_EXAMINED)
+  var more = Math.max(0, (total || entries.length) - PRESET_EXAMINED)
   for (var j = 0; j < Math.min(entries.length, PRESET_EXAMINED); j++) {
     var label = sanitize(entries[j].file.replace(/\.json$/, ""), 32) || "(unnamed)"
     var parsed = parsePreset(entries[j].body)

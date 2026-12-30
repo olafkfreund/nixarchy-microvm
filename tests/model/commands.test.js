@@ -61,7 +61,7 @@ test("every argv is a string array, or null on bad input", () => {
     ok(argv.every(a => typeof a === "string" && a !== ""), JSON.stringify(argv))
   }
   for (const bad of ["", "a b", "$(id)", "-rf", "x;y", "../x", undefined]) {
-    for (const fn of [Model.consoleArgv, Model.runDetachArgv, Model.stopVmArgv, Model.rmVmArgv, Model.logsArgv, Model.optRemoveArgv, Model.copyArgv]) {
+    for (const fn of [Model.consoleArgv, Model.runDetachArgv, Model.stopVmArgv, Model.rmVmArgv, Model.logsArgv, Model.optRemoveArgv]) {
       eq(fn(bad), null, fn.name + " " + JSON.stringify(bad))
     }
     eq(Model.unitArgv("start", bad), null)

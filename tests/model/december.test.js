@@ -143,3 +143,71 @@ test("a FIDO ECDSA key is a key", () => {
   const key = "sk-ecdsa-sha2-nistp256@openssh.com AAAAInNr"
   eq(Model.normalizeSshKey(key + " me@here"), key)
 })
+
+test("B10: something queued is what keeps the bar reading", () => {
+  const pending = changes => Model.parsePending(JSON.stringify({ ok: true, neverApplied: false, writing: false, changes }))
+  eq(Model.pendingDue(Model.emptyPending(), false), false)
+  eq(Model.pendingDue(pending([]), false), false)
+  eq(Model.pendingDue(pending([{ marker: "opt:" + P1, change: "added" }]), false), true)
+  eq(Model.pendingDue(pending([{ marker: ":microvm", change: "added" }]), false), true)
+  eq(Model.pendingDue(pending([]), true), true)                          // a read is still owed
+})
+
+test("B15: the footer line shows a failure, then the row's hint, then the finish", () => {
+  const f = o => Model.footerLine(Object.assign({ upstreamOk: true, streamExit: -1, streamTitle: "run a", hint: "" }, o))
+  eq(f({ upstreamOk: false, upstreamError: "" }), "checking nixarchy…")
+  eq(f({ presets: [{ label: "x" }], presetArmed: true }), "1 x")
+  eq(f({ streaming: true, hint: "h" }), "run a …   o to watch")
+  eq(f({ streamExit: 1, hint: "h" }), "run a failed   o shows the log")
+  eq(f({ streamExit: 0, hint: "h" }), "h")
+  eq(f({ streamExit: 0, hint: "h", rowPending: true, apply: true }), "h   a applies")
+  eq(f({ streamExit: 0 }), "run a finished   o shows the log")
+  ok(/^queued for the next rebuild/.test(f({ apply: true, hint: "h" })))
+  eq(f({}), "")
+})
+
+test("B16: names from object internals are not pending, and every listed VM is shown", () => {
+  for (const pending of [Model.emptyPending(), Model.parsePending(""), NOTHING]) {
+    const row = Model.permanentRows([{ name: "constructor", active: "active" }], [], pending)[0]
+    eq([row.pending, row.ownership], [false, "flake"])
+  }
+  const long = "a".repeat(200)
+  const names = ["--help", "_x", "9x", long]
+  const vms = Model.parseVmList(JSON.stringify(names.concat(["", "a/b", "a b", "b".repeat(256)]).map(name => ({ name, template: "shell", running: false }))))
+  eq(vms.map(v => v.name), names)
+  const rows = Model.disposableRows(vms)
+  for (const name of names.slice(0, 3)) {
+    const row = Model.rowByName(rows, "disposable", name)
+    eq(Model.actionsFor(row, GOOD).map(a => a.verb), ["copy"], name)
+    eq(Model.hiddenReason(row, GOOD, "console"), "nixarchy no longer accepts this name; remove it with nixarchy vm rm -- " + name)
+  }
+  ok(Model.verbForKey(Model.rowByName(rows, "disposable", long), GOOD, "x") === "remove")
+  eq(Model.rmVmArgv(long), ["nixarchy-vm", "rm", long])
+  eq(Model.rmVmArgv("--help"), null)
+  eq(Model.copyArgv("--help"), ["wl-copy", "--trim-newline", "--", "--help"])
+  eq(Model.copyArgv("a b"), null)
+})
+
+test("U1: an applied machine whose unit is not loaded is stopped, not unbuilt", () => {
+  const runtime = (pending, unsure) => Model.permanentRows([], Model.parseMachineLines(line(1024)), pending, unsure)[0].runtime
+  const change = c => ({ ok: true, neverApplied: false, machines: { p1: c }, service: false })
+  eq(runtime(NOTHING, false), "stopped")
+  eq(runtime(change("changed"), false), "stopped")
+  eq(runtime(change("added"), false), "none")
+  eq(runtime(Object.assign({}, NOTHING, { neverApplied: true }), false), "none")
+  eq(runtime(NOTHING, true), "none")
+  eq(runtime(NOTHING), "none")
+  eq(Model.permanentRows([{ name: "p1", active: "active" }], Model.parseMachineLines(line(1024)), NOTHING, false)[0].runtime, "running")
+})
+
+test("presets are read by name first, and only plain names are read", () => {
+  eq(Model.parsePresetNames("\x1eb.json\x1ea.json"), ["a.json", "b.json"])
+  eq(Model.parsePresetNames(""), [])
+  eq(Model.presetsArgv("/home/u/.config", []), null)
+  eq(Model.presetsArgv("/home/u/.config", ["../x.json", "a/b.json", "x\n.json", ".h.json", "x.txt"]), null)
+  const many = Array.from({ length: 40 }, (_, i) => "p" + String(i + 10) + ".json")
+  const argv = Model.presetsArgv("/home/u/.config", many.slice().reverse())
+  eq(argv.filter(a => /\.json$/.test(a)).map(a => a.split("/").pop()), many.slice(0, 32))
+  ok(argv.filter(a => /\.json$/.test(a)).every(a => a[0] === "/"))
+  eq(Model.parsePresets("\x1ea.json\x1f{}", 40).more, 8)
+})
