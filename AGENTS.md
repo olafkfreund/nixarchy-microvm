@@ -31,6 +31,46 @@ form, never for an action.
 `flake.nix` packages the plugin for NixOS and nixarchy. The user guide is
 [`docs/usage.md`](docs/usage.md). The design is in `intent/`, `spec/` and `plan/`.
 
+## Install, configure and use
+
+For an agent asked to set the plugin up on somebody's machine, not to change it.
+The full guide is [`docs/usage.md`](docs/usage.md); the keys and settings are in
+[`README.md`](README.md). Say what you will change and get the owner's yes first:
+installing edits their configuration and enabling writes `shell.json`.
+
+1. **Check the host.** It needs nixarchy with the Omarchy shell.
+   ```bash
+   nixarchy-vm help | grep -e --detach        # nixarchy is new enough
+   ls ~/.config/omarchy/plugins/nixarchy.pkg  # only for permanent VMs
+   ```
+2. **Install.** On NixOS, add the flake input and set
+   `programs.nixarchy.plugins."nixarchy.microvm".src`, as in "Install on NixOS"
+   of the guide, and let the owner rebuild. Without Nix:
+   ```bash
+   omarchy plugin add https://github.com/olafkfreund/nixarchy-microvm
+   ```
+3. **Enable it once.**
+   ```bash
+   omarchy plugin enable nixarchy.microvm
+   ```
+4. **Check it.** The menu opens and closes with the same command:
+   ```bash
+   omarchy-shell shell toggle nixarchy.microvm '{}'
+   ```
+5. **Configure, if asked.** All of it is optional:
+
+   | What | Where |
+   | --- | --- |
+   | `refreshIntervalSec`, `showStopped`, `hideWhenEmpty`, `aiAssist`, `overviewByDefault`, `notify`, `showCount` | the bar widget's settings |
+   | A key (`SUPER + ALT + V`) | the Home Manager module, or `microvm-binds.lua`; then one line in `~/.config/hypr/bindings.lua` |
+   | A row in the Omarchy menu | `share/omarchy-menu.jsonc` |
+   | Presets for the create form | `~/.config/nixarchy/microvm/presets/<label>.json` |
+   | Other hosts to look at | a name in `~/.ssh/config`, then `h` and `space` in the plugin |
+6. **Use it.** `c` creates a VM, `enter` opens its console, `s` starts or stops,
+   `l` follows the log, `x` deletes, `h` shows another host, `?` lists every key.
+   From a terminal, `nixarchy-vm` does the same for disposable VMs. Never run
+   `nixarchy-apply` or delete a VM unless the owner asked for it.
+
 ## Layout
 
 | Path | Owns |
@@ -39,7 +79,8 @@ form, never for an action.
 | `schema.json` | The JSON Schema handed to the agent. One copy, read at runtime and by the tests. |
 | `qmldir` | Declares `MicrovmState` a singleton, so the bar and the menu share one instance. |
 | `MicrovmState.qml` | Data, polling, the upstream verdict, the operation lock, the stream log, the agent call, and every `Process`. |
-| `MicrovmView.qml` | Interaction: modes (list / form / review / log), cursor, filter, confirmations, keys. Shared by both surfaces. |
+| `RemoteHost.qml` | One visit to another host over ssh, read-only: the login, its polls, its rows, its close. `MicrovmState` makes one per pick. |
+| `MicrovmView.qml` | Interaction: modes (list / form / review / log / hosts), cursor, filter, confirmations, keys. Shared by both surfaces. |
 | `VmList.qml`, `CreateForm.qml`, `LogView.qml`, `ShortcutSheet.qml`, `StepBar.qml` | Drawing pieces used by the view. |
 | `Panel.qml` | The bar widget host: glyph, `KeyboardPanel` popup, and IPC target `nixarchy.microvm.bar`. |
 | `Menu.qml` | The menu host (manifest kind `menu`). A full-screen, undimmed layer that only catches a click outside the card; the card is sized and placed from the focused screen (`Model.menuGeometry`). |
@@ -203,7 +244,20 @@ is the check that keeps this paragraph honest.
   feature that needs it is hidden when it is missing. A missing command fails
   silently inside a QML `Process`, so document it as a requirement.
 - **Argv arrays only, never `sh -c`.** Every command is built in `Model.js` as an
-  array and returns `null` on invalid input.
+  array and returns `null` on invalid input. The one exception is
+  `Model.remoteArgv`: ssh hands a single string to a shell on the far side, so
+  every argument is single-quoted, and one holding a quote, a backslash, a
+  control or a non-ASCII character is refused, never repaired. No other function
+  builds an ssh command to a host.
+- **A remote host is only read, and only when picked.** *(by hand)* It must be on
+  in `~/.config/nixarchy/microvm/hosts`, picked, and a surface open; the reads
+  are the fixed table `REMOTE_READS`. Everything that changes something calls
+  `MicrovmState.localOnly()` first. The user's ssh configuration is read as text
+  (`Model.parseSshConfig`), never with `ssh -G`, which can run its `Match exec`
+  commands. A failed login is not retried without a key press.
+- **The hosts file is rewritten only when it was read whole.** *(by hand)* A line
+  that is not a host name, or a read error other than "not there", blocks
+  writing, and a change counts only once it is saved.
 - **The agent's reply is data for the form and nothing else.** `schema.json`
   goes *out* with the call, as `--json-schema`, to shape the model's answer; it
   is not a gate on the way back. The gate is the per-field conversion in

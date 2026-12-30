@@ -24,7 +24,8 @@ var Glyph = {
   secret: String.fromCodePoint(0xF0306),
   forwarding: String.fromCodePoint(0xF0237),
   duplicate: String.fromCodePoint(0xF0334),
-  copySsh: String.fromCodePoint(0xF08A9)
+  copySsh: String.fromCodePoint(0xF08A9),
+  hosts: String.fromCodePoint(0xF048D)
 }
 
 var MAX_FIELD = 64
@@ -91,6 +92,7 @@ var SHORTCUTS = [
   { group: "Panel", keys: "v", text: "Switch between the list and the overview" },
   { group: "Panel", keys: "z", text: "Show running VMs only, or all (until the shell restarts)" },
   { group: "Panel", keys: "n", text: "Sort by name, or running first (until the shell restarts)" },
+  { group: "Panel", keys: "h", text: "Hosts: show another machine's VMs (read-only), or this one's" },
   { group: "Panel", keys: "tab", text: "Switch to the next bar panel" },
   { group: "Panel", keys: "shift+tab", text: "Switch to the previous bar panel" },
   { group: "Panel", keys: "X", text: "Give up on a change stuck over a minute" },
@@ -844,7 +846,7 @@ function focusTarget(state) {
   var s = state || {}
   if (s.confirmOpen) return "confirm"
   if (s.helpOpen) return "help"
-  if (s.mode === "log" || s.mode === "form" || s.mode === "review" || s.mode === "secrets" || s.mode === "forwarding") return s.mode
+  if (s.mode === "log" || s.mode === "form" || s.mode === "review" || s.mode === "secrets" || s.mode === "forwarding" || s.mode === "hosts") return s.mode
   return "list"
 }
 
@@ -954,19 +956,27 @@ function footerText(rows, hidden) {
 }
 
 function startHere(state) {
-  return !!(state.everLoaded && state.reachable && !state.filtered &&
+  return !!(!state.remote && state.everLoaded && state.reachable && !state.filtered &&
     !state.upstreamError && !state.listError && state.showStopped)
 }
 
 // The one line shown when there is nothing to list. Says why.
 function emptyText(state) {
+  var remote = state.remote
+  if (remote) {
+    if (remote.phase === "connecting") return "Connecting to " + remote.host + "…"
+    if (remote.phase === "failed") return remote.problem
+    if (!remote.loaded) return remote.problem || "Loading…"
+  }
   if (!state.everLoaded) return "Loading…"
   if (!state.reachable) return "nixarchy-vm is not on PATH"
   if (state.filtered) return "Nothing matches that filter"
+  if (remote && remote.problem) return remote.problem
   if (state.upstreamError) return state.upstreamError
   if (state.listError) return "VM list failed: " + state.listError
   if (!state.showStopped) return "No running VMs" + (!(state.hidden > 0) ? ""
     : " — press z to show " + (state.hidden === 1 ? "the other one" : "all " + state.hidden))
+  if (remote) return "No VMs on " + remote.host
   if (startHere(state)) return state.presets > 0
     ? "No VMs yet — press c to create one, or start from a preset"
     : "No VMs yet — press c to create one"
@@ -1697,6 +1707,150 @@ function pkgScriptPath(configHome) {
   return base ? base + "/omarchy/plugins/nixarchy.pkg/bin/nixarchy-pkg" : ""
 }
 
+// ------------------------------------------------------------- remote hosts
+//
+// Names come from ~/.ssh/config and the files it includes, one level deep. ssh
+// itself is never asked: `ssh -G` runs the file's `Match exec` commands, also
+// for a host nobody turned on.
+
+var SSH_FILE_LIMIT = 32
+var HOST_LIMIT = 200
+
+// Never starts with "-", so ssh cannot read it as an option.
+function isHostName(value) {
+  return typeof value === "string" && /^[A-Za-z0-9_.][A-Za-z0-9._-]{0,252}$/.test(value)
+}
+
+function sshWords(text) {
+  var out = []
+  var word = /"([^"]*)"|([^\s"]+)/g
+  var m
+  while ((m = word.exec(text))) {
+    if (m[2] !== undefined && m[2].charAt(0) === "#") break
+    out.push(m[1] !== undefined ? m[1] : m[2])
+  }
+  return out
+}
+
+function parseSshConfig(text) {
+  var names = []
+  var includes = []
+  var lines = String(text || "").split(/\r?\n/)
+  for (var i = 0; i < lines.length; i++) {
+    var m = lines[i].match(/^\s*(host|include)(?:\s*=\s*|\s+)(.*)$/i)
+    if (!m) continue
+    var words = sshWords(m[2])
+    for (var j = 0; j < words.length; j++) {
+      if (m[1].toLowerCase() === "include") includes.push(words[j])
+      else if (isHostName(words[j]) && names.indexOf(words[j]) === -1) names.push(words[j])
+    }
+  }
+  return { names: names, includes: includes }
+}
+
+// One Include as a folder and a file pattern, or null when this plugin does
+// not follow it: a wildcard or a variable in the folder, another user's home.
+function sshInclude(home, include) {
+  var h = trim(home).replace(/\/+$/, "")
+  var text = String(include || "")
+  if (!h || !text || hasControlChars(text) || /[$%\\\[\]]/.test(text)) return null
+  if (text.substring(0, 2) === "~/") text = h + text.substring(1)
+  else if (text.charAt(0) === "~") return null
+  else if (text.charAt(0) !== "/") text = h + "/.ssh/" + text
+  var cut = text.lastIndexOf("/")
+  var dir = text.substring(0, cut) || "/"
+  var name = text.substring(cut + 1)
+  return !name || /[*?]/.test(dir) ? null : { dir: dir, name: name }
+}
+
+// Framed like the presets: \036 path \037 body, and \025 for one over 64 KiB.
+var SSH_FILE_PRINT = ["(", "-size", "+64k", "-printf", "\\036%p\\037\\025", "-o",
+  "-printf", "\\036%p\\037", "-exec", "cat", "{}", ";", ")"]
+
+function sshConfigArgv(home) {
+  var h = trim(home).replace(/\/+$/, "")
+  return h ? ["timeout", "2", "find", "-L", h + "/.ssh/config", "-maxdepth", "0", "-type", "f"].concat(SSH_FILE_PRINT) : null
+}
+
+// Lists the included files; sshFilesArgv then reads the first of them, so a
+// folder with thousands is never read whole.
+function sshIncludeArgv(home, includes) {
+  var dirs = []
+  var match = []
+  for (var i = 0; i < (includes || []).length; i++) {
+    var inc = sshInclude(home, includes[i])
+    if (!inc) continue
+    if (dirs.indexOf(inc.dir) === -1) dirs.push(inc.dir)
+    var base = inc.dir === "/" ? "/" : inc.dir + "/"
+    // -path lets * cross a slash, so say that it may not; like a shell, * does
+    // not match a leading dot.
+    match = match.concat(match.length ? ["-o"] : [], ["(", "-path", base + inc.name, "!", "-path", base + "*/*"],
+      inc.name.charAt(0) === "." ? [] : ["!", "-path", base + ".*"], [")"])
+  }
+  return dirs.length ? ["timeout", "2", "find", "-L"].concat(dirs, ["-maxdepth", "1", "-type", "f", "("], match, [")", "-printf", "\\036%p"]) : null
+}
+
+function sshFileList(raw) {
+  return String(raw || "").split("\x1e").filter(function(p) { return p.charAt(0) === "/" && !hasControlChars(p) }).sort()
+}
+
+function sshFilesArgv(raw) {
+  var files = sshFileList(raw).slice(0, SSH_FILE_LIMIT)
+  return files.length ? ["timeout", "2", "find", "-L"].concat(files, ["-maxdepth", "0", "-type", "f"], SSH_FILE_PRINT) : null
+}
+
+function sshFilesSkipped(raw) { return Math.max(0, sshFileList(raw).length - SSH_FILE_LIMIT) }
+
+// What either read printed. skipped: files too large, or past the limit.
+function parseSshFiles(raw) {
+  var out = { names: [], includes: [], skipped: 0 }
+  var files = String(raw || "").split("\x1e").slice(1)
+  for (var i = 0; i < files.length; i++) {
+    var body = files[i].substring(files[i].indexOf("\x1f") + 1)
+    if (i >= SSH_FILE_LIMIT || body === "\x15") { out.skipped += 1; continue }
+    var one = parseSshConfig(body)
+    out.names = out.names.concat(one.names.filter(function(n) { return out.names.indexOf(n) === -1 }))
+    out.includes = out.includes.concat(one.includes)
+  }
+  return out
+}
+
+function hostsFilePath(configHome) {
+  var h = trim(configHome).replace(/\/+$/, "")
+  return h ? h + "/nixarchy/microvm/hosts" : ""
+}
+
+// The hosts turned on, one a line. clean is false when a line is anything
+// else: writing the file back would then lose what somebody wrote there.
+function parseHostsFile(text) {
+  var on = []
+  var clean = true
+  var lines = String(text || "").split("\n")
+  for (var i = 0; i < lines.length; i++) {
+    if (lines[i] === "") continue
+    if (!isHostName(lines[i])) clean = false
+    else if (on.indexOf(lines[i]) === -1) on.push(lines[i])
+  }
+  return { on: on, clean: clean }
+}
+
+function hostsFileText(on) {
+  return (on || []).filter(function(n, i, all) { return isHostName(n) && all.indexOf(n) === i })
+    .sort().map(function(n) { return n + "\n" }).join("")
+}
+
+// The hosts pane. name "" is this machine. gone: on, but no longer in the SSH
+// configuration, so it can only be turned off.
+function hostRows(names, on, shown) {
+  var known = names || []
+  var picked = on || []
+  var others = known.filter(function(n) { return picked.indexOf(n) === -1 })
+  var list = picked.concat(others.slice(0, Math.max(0, HOST_LIMIT - picked.length))).sort()
+  return [{ name: "", label: "This machine", on: true, gone: false, shown: !shown }].concat(list.map(function(n) {
+    return { name: n, label: n, on: picked.indexOf(n) !== -1, gone: known.indexOf(n) === -1, shown: n === shown }
+  }))
+}
+
 // ---------------------------------------------------------------- commands
 //
 // Argv arrays only. Each returns null when an input would not be safe in its
@@ -1846,10 +2000,13 @@ function unitArgv(verb, name) {
 
 // A disposable VM is the user unit nixarchy-vm-<name>; a permanent one is microvm@<name>.
 function logsArgv(name, kind) {
-  if (!isReportedName(name)) return null
-  return tui("org.omarchy.microvm-logs", kind === "disposable"
+  return isReportedName(name) ? tui("org.omarchy.microvm-logs", journalArgv(name, kind)) : null
+}
+
+function journalArgv(name, kind) {
+  return kind === "disposable"
     ? ["journalctl", "--user", "-u", "nixarchy-vm-" + name + ".service", "-n", "200", "-f"]
-    : ["journalctl", "-u", "microvm@" + name, "-n", "200", "-f"])
+    : ["journalctl", "-u", "microvm@" + name, "-n", "200", "-f"]
 }
 
 // The key picked in the form may not be one ssh offers by default, so the
@@ -1882,6 +2039,172 @@ function sshCommandText(port, sshKey, keys, home) {
   return (sshCommand(port, sshKey, keys, home) || []).map(function(part) {
     return /^[A-Za-z0-9@%+=:,.\/_-]+$/.test(part) ? part : "'" + part.replace(/'/g, "'\\''") + "'"
   }).join(" ")
+}
+
+// -------------------------------------------------------- remote commands
+//
+// The one exception to "argv arrays only": ssh hands a single string to the
+// shell on the other side. So the commands are this fixed table, every argument
+// is quoted, and one that cannot be is refused, never repaired. remoteArgv is
+// the only function that builds an ssh command to a host.
+
+var REMOTE_READS = {
+  help: helpArgv(),
+  list: listArgv(),
+  units: unitsArgv(),
+  apps: ["cat", ".config/nixarchy/apps.nix"],
+  pending: [".config/omarchy/plugins/nixarchy.pkg/bin/nixarchy-pkg", "pending"]
+}
+
+// ssh keeps the first value it is given, so these win over the user's file.
+// SessionType, ForkAfterAuthentication and LogLevel there would lose the answer
+// or the reason of a failure.
+var SSH_FIXED = ["StrictHostKeyChecking=yes", "ForwardAgent=no", "ForwardX11=no", "ClearAllForwardings=yes", "RemoteCommand=none",
+  "PermitLocalCommand=no", "SessionType=default", "ForkAfterAuthentication=no", "Tunnel=no", "LogLevel=INFO",
+  "ConnectTimeout=5", "ServerAliveInterval=5", "ServerAliveCountMax=2"]
+var SSH_ALONE = ["ControlMaster=no", "ControlPath=none", "BatchMode=no"]
+
+function sshOptions(list) {
+  var out = []
+  list.forEach(function(o) { out.push("-o", o) })
+  return out
+}
+
+function remoteLine(argv) {
+  if (!argv || !argv.length) return null
+  var out = []
+  for (var i = 0; i < argv.length; i++) {
+    if (typeof argv[i] !== "string" || !/^[\x20-\x7e]*$/.test(argv[i]) || /['\\]/.test(argv[i])) return null
+    out.push("'" + argv[i] + "'")
+  }
+  return out.join(" ")
+}
+
+// A name of its own for each pick, not ssh's %C: that differs between the login
+// and the reads when the host is reached through a ProxyJump. "" when unusable:
+// ssh expands % and adds a suffix, and a socket path ends at 107 bytes.
+function remoteSocket(runtimeDir, instance, gen) {
+  var dir = String(runtimeDir || "").replace(/\/+$/, "")
+  var path = dir + "/nmv-" + instance + "-" + gen
+  return dir && /^\/[A-Za-z0-9._\/-]+$/.test(path) && path.length <= 80 ? path : ""
+}
+
+// mode.kind: connect logs in and opens the shared connection; read may only use
+// it (ProxyCommand=false: without the socket it fails instead of logging in);
+// close ends it; terminal is a login of its own.
+function remoteArgv(host, command, mode) {
+  var m = mode || {}
+  if (!isHostName(host)) return null
+  var line = m.kind === "close" ? "" : remoteLine(command)
+  if (line === null) return null
+  var tail = ["--", host].concat(line ? [line] : [])
+  if (m.kind === "terminal") return ["ssh", "-t"].concat(sshOptions(SSH_FIXED.concat(SSH_ALONE)), tail)
+  if (!m.socket) return null
+  var shared = SSH_FIXED.concat(["BatchMode=yes", "RequestTTY=no", "ControlPath=" + m.socket])
+  if (m.kind === "connect") return ["timeout", "30", "ssh"].concat(sshOptions(shared.concat(["ControlMaster=auto", "ControlPersist=15"])), tail)
+  if (m.kind === "read") return ["timeout", "15", "ssh"].concat(sshOptions(shared.concat(["ControlMaster=no", "ProxyCommand=false"])), tail)
+  if (m.kind === "close") return ["timeout", "2", "ssh"].concat(sshOptions(shared), ["-O", "exit"], tail)
+  return null
+}
+
+function remoteConnectArgv(host, socket) { return remoteArgv(host, REMOTE_READS.help, { kind: "connect", socket: socket }) }
+function remoteCloseArgv(host, socket) { return remoteArgv(host, null, { kind: "close", socket: socket }) }
+
+function remoteReadArgv(host, socket, read) {
+  return Object.prototype.hasOwnProperty.call(REMOTE_READS, read) ? remoteArgv(host, REMOTE_READS[read], { kind: "read", socket: socket }) : null
+}
+
+function remoteTui(appId, name, host, argv) {
+  return argv ? ["omarchy-launch-tui", "--app-id=" + appId, "--title=" + name + " on " + host].concat(argv) : null
+}
+
+function remoteLogsArgv(row, host) {
+  if (!row || !isReportedName(row.name)) return null
+  return remoteTui("org.omarchy.microvm-logs", row.name, host, remoteArgv(host, journalArgv(row.name, row.kind), { kind: "terminal" }))
+}
+
+// A permanent VM's ssh runs here and only passes through the host, so the
+// private key stays on this machine. The hop is read by a shell as well: fixed
+// text, a checked port and a checked host, and no % tokens, which a
+// `Host localhost` in the user's file could change.
+function remoteSshCommand(row, host, keys, home) {
+  var own = sshCommand(row.sshPort, row.sshKey, keys, home)
+  if (!own || !isHostName(host)) return null
+  var hop = remoteLine(["ssh"].concat(sshOptions(SSH_FIXED.concat(SSH_ALONE)), ["-W", "localhost:" + trim(row.sshPort), "--", host]))
+  // The VM's key is new to this machine the first time, and only the user can
+  // say it is right. A VM name has no dot, so NAME.HOST is never ambiguous.
+  var options = SSH_FIXED.slice(1).concat(SSH_ALONE, ["StrictHostKeyChecking=ask", "HostKeyAlias=microvm-" + row.name + "." + host, "ProxyCommand=" + hop])
+  return ["ssh", "-t"].concat(sshOptions(options), own.slice(1, -1), ["--", own[own.length - 1]])
+}
+
+function remoteConsoleTarget(row, state, host, keys, home) {
+  if (!row || !isHostName(host) || !actionFor(row, state, "console")) return null
+  var appId = consoleAppId(row.kind, row.name)
+  if (!appId) return null
+  appId += "." + host
+  var argv = remoteTui(appId, row.name, host, row.kind === "disposable"
+    ? remoteArgv(host, ["nixarchy-vm", "console", row.name], { kind: "terminal" })
+    : remoteSshCommand(row, host, keys, home))
+  return argv ? { kind: row.kind, name: row.name, appId: appId, launchArgv: argv } : null
+}
+
+// What one answer means. lost: the connection is gone, so nothing may be
+// concluded from it and nothing is asked again until the user says so. The last
+// good value stays whenever the answer says nothing: the parsers turn nonsense
+// into an empty list, and that must not read as "no VMs".
+function remoteRead(read, code, out, err, last, host) {
+  function kept(problem, lost) { return { ok: false, lost: !!lost, value: last, problem: problem } }
+  function good(value) { return { ok: true, lost: false, value: value, problem: "" } }
+  if (code === 255 || code === 124 || (read === "help" && code !== 0)) return kept(remoteProblem(code, err, host), true)
+  if (read === "help") return good(String(out || ""))
+  if (read === "apps") return good(code === 0 ? String(out || "") : "")
+  if (read === "pending") return good(code === 0 ? parsePending(out) : emptyPending())
+  if (code !== 0) return kept(errorText(err) || "The host's answer failed (exit " + code + ")")
+  if (!isJsonList(out) || isTooOldList(out)) return kept("The host's answer was not understood; does its login shell print something?")
+  return good(read === "list" ? parseVmList(out) : parseUnits(out))
+}
+
+// Permanent VMs wait for apps.nix: without it each would claim to be declared
+// in the flake.
+function remoteRows(data, byName) {
+  return rowsFor(disposableRows(data.vms).concat(
+    permanentRows(data.apps === null ? null : data.units, parseMachineLines(data.apps), data.pending, !(data.pending && data.pending.ok) || data.pending.writing === true)), "", byName)
+}
+
+function remoteSummary(rows, remote, upstreamError) {
+  if (remote.phase === "connecting") return "connecting…"
+  if (remote.phase === "failed") return "not connected"
+  if (upstreamError) return upstreamError
+  return remote.loaded ? summaryText(rows, true, "", "") : "loading…"
+}
+
+function remoteStaleText(problem) { return "May be out of date: " + problem }
+
+// The list keys that would change something. On a remote host they say why not.
+function changesSomething(key) {
+  return typeof key === "string" && key.length === 1 && "cipaSXsrmxYtfd".indexOf(key) !== -1
+}
+
+// The features of a remote view: everything that changes something is off.
+function remoteState(help, pending) {
+  var error = help ? upstreamVerdict(help, "", false) : ""
+  return { remote: true, upstreamOk: !!help && !error, upstreamError: error, mutating: false, forwarding: [],
+    pendingUnsure: !(pending && pending.ok) || pending.writing === true }
+}
+
+// Why a host cannot be shown, from ssh's exit code and its own words.
+function remoteProblem(code, stderr, host) {
+  var text = String(stderr || "")
+  var lines = text.split("\n").map(function(l) { return trim(sanitize(stripAnsi(l), 200)) }).filter(function(l) { return l !== "" })
+  var why
+  if (code === 124) why = "It did not answer in time"
+  else if (code === 127) why = "nixarchy is not installed there, or not on PATH"
+  else if (/REMOTE HOST IDENTIFICATION HAS CHANGED/.test(text)) why = "Its host key has changed; find out why before you connect"
+  else if (/host key is known for|Host key verification failed/.test(text)) why = "Its host key is not known here; run ssh " + host + " in a terminal to check its key"
+  else if (/Permission denied/.test(text)) why = "It refused the login; try ssh " + host + " in a terminal"
+  else if (/Could not resolve hostname|Connection refused|No route to host|Network is unreachable|timed out/.test(text)) why = "Cannot reach it; is it on, and is its address right?"
+  else why = lines.length && !/UNKNOWN port 65535/.test(text) ? lines[lines.length - 1] : "The connection was lost"
+  return why + " · u tries again"
 }
 
 function optSetArgv(pkg, name, snippet) {
@@ -2002,6 +2325,10 @@ function oldStyleName(row) {
 // {mutating, upstreamOk, pkgScript, pendingUnsure, forwarding}.
 // A verb that does not apply to the row is absent; one that only waits
 // for the lock is present and disabled. Console, logs and copy never lock.
+// Looking at another host changes nothing there: an allow-list, so an action
+// added above is not offered on a remote row until it is named here.
+var REMOTE_VERBS = ["console", "logs"]
+
 function actionsFor(row, state) {
   if (!row) return []
   var s = state || {}
@@ -2039,7 +2366,8 @@ function actionsFor(row, state) {
     if (managed && s.pkgScript) out.push(action("edit", "m", Glyph.edit, "Edit its line  (m)", false, free))
     if (managed) out.push(action("remove", "x", Glyph.remove, "Remove its line from apps.nix  (x)", true, free))
   }
-  if (canDuplicate(row, s)) out.push(action("duplicate", "d", Glyph.duplicate, "New VM with the same settings  (d)", false, true))
+  if (s.remote) out = out.filter(function(a) { return REMOTE_VERBS.indexOf(a.verb) !== -1 })
+  else if (canDuplicate(row, s)) out.push(action("duplicate", "d", Glyph.duplicate, "New VM with the same settings  (d)", false, true))
   out.push(action("copy", "y", Glyph.copy, "Copy the name  (y)", false, true))
   return out
 }
@@ -2128,6 +2456,7 @@ function listLegend(actions, view) {
   add("v", v.overview ? "list" : "overview")
   add("z", v.showStopped ? "running only" : "show all")
   add("n", v.byName ? "running first" : "sort by name")
+  if (v.hosts) add("h", "hosts")
   add("?", "keys")
   add("esc", "close")
   return out
@@ -2135,7 +2464,7 @@ function listLegend(actions, view) {
 
 // Keys that belong to the list rather than a row.
 function listActions(state, c, presetCount) {
-  var s = state || {}
+  var s = state && !state.remote ? state : {}
   var counts = c || {}
   return {
     create: !!s.upstreamOk,
@@ -2153,7 +2482,9 @@ function listActions(state, c, presetCount) {
 function hiddenReason(row, state, verb) {
   var s = state || {}
   if (!s.upstreamOk) return s.upstreamError || "checking nixarchy…"
+  if (s.remote && verb !== "console" && verb !== "logs" && verb !== "copy") return "not on a remote host yet"
   if (!row) return ""
+  if (s.remote && verb === "console" && row.runtime !== "running") return "start it on that host first"
   if (row.kind === "permanent" && row.ownership === "removed") return "removed, pending apply"
   if (row.kind === "disposable") {
     if (oldStyleName(row)) return "nixarchy no longer accepts this name; " + (row.runtime === "running" ? "stop it with nixarchy vm stop -- " : "remove it with nixarchy vm rm -- ") + row.name

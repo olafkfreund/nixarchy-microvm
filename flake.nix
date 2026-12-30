@@ -21,6 +21,7 @@
         ./Panel.qml
         ./Menu.qml
         ./MicrovmState.qml
+        ./RemoteHost.qml
         ./MicrovmView.qml
         ./VmList.qml
         ./CreateForm.qml

@@ -33,14 +33,15 @@ FocusScope {
     + footerBlock.implicitHeight + legendHeight + Style.spacing.panelGap * 2
   readonly property int legendHeight: rowKeys.wanted ? rowKeys.height + Style.spacing.md : 0
   readonly property bool legendFits: Model.legendFits(root.height, chromeHeight, bodyNatural, Style.space(160))
-  readonly property int hiddenCount: Model.hiddenCount(MicrovmState.allRows, MicrovmState.showStopped)
+  readonly property int hiddenCount: Model.hiddenCount(MicrovmState.viewAllRows, MicrovmState.showStopped)
   // One object for the empty text and the digit keys, so they cannot disagree.
   readonly property var emptyInputs: ({
+    remote: MicrovmState.remoteView,
     everLoaded: MicrovmState.everLoaded,
-    reachable: MicrovmState.reachable,
-    listError: MicrovmState.listError,
-    upstreamError: MicrovmState.upstreamError,
-    filtered: MicrovmState.rows.length > 0,
+    reachable: root.remoteHost !== "" || MicrovmState.reachable,
+    listError: root.remoteHost !== "" ? "" : MicrovmState.listError,
+    upstreamError: root.remoteHost !== "" ? root.features.upstreamError : MicrovmState.upstreamError,
+    filtered: MicrovmState.viewRows.length > 0,
     showStopped: MicrovmState.showStopped,
     hidden: root.hiddenCount,
     presets: MicrovmState.presets.length
@@ -50,6 +51,7 @@ FocusScope {
     : root.mode === "review" ? review.implicitHeight
     : root.mode === "secrets" ? secretsPane.implicitHeight
     : root.mode === "forwarding" ? forwardingPane.implicitHeight
+    : root.mode === "hosts" ? hostsPane.implicitHeight
     : list.implicitHeight + (emptyState.visible ? emptyState.implicitHeight : 0)
   implicitHeight: chromeHeight + bodyNatural
   // 0 before the host has sized us -- first frame, and the keep-loaded reopen --
@@ -62,7 +64,7 @@ FocusScope {
 
   // ------------------------------------------------------------------ state
 
-  // list | form | review | log | secrets | forwarding. Every mode but the list owns the
+  // list | form | review | log | secrets | forwarding | hosts. Every mode but the list owns the
   // keyboard while open.
   property string mode: "list"
   // Which host this view is in ("bar" or "menu"); it owns the agent calls it starts.
@@ -82,7 +84,7 @@ FocusScope {
 
   // "list" or "overview" (the same rows as cards, with live readings).
   property string view: "list"
-  readonly property bool wantsStats: opened && mode === "list" && view === "overview"
+  readonly property bool wantsStats: opened && mode === "list" && view === "overview" && remoteHost === ""
   property bool holdsStats: false
   onWantsStatsChanged: {
     if (wantsStats && !holdsStats) { MicrovmState.acquire("stats"); holdsStats = true }
@@ -120,7 +122,7 @@ FocusScope {
 
   function offerForce() {
     var offer = MicrovmState.forceOffer
-    if (!root.opened || root.mode !== "list" || root.confirmOpen || !offer) return
+    if (!root.opened || root.mode !== "list" || root.confirmOpen || !offer || root.remoteHost !== "") return
     var name = offer.name, epoch = offer.epoch
     ask(function() { MicrovmState.forceStop(name, epoch) }, Model.forceStopMessage(name), "Force stop")
     root.forceAsking = epoch
@@ -166,10 +168,21 @@ FocusScope {
 
   // ------------------------------------------------------------- derivation
 
-  readonly property var rows: Model.filterRows(MicrovmState.rows, filterText)
+  // The host on screen, "" for this machine. A row of one host must not stay
+  // highlighted as its namesake on the next.
+  readonly property string remoteHost: MicrovmState.remoteHost
+  onRemoteHostChanged: {
+    root.presetArmed = false
+    root.cursorActive = false
+    root.cursorKey = ""
+    root.cursorIndex = 0
+    Qt.callLater(root.offerForce)
+  }
+
+  readonly property var rows: Model.filterRows(MicrovmState.viewRows, filterText)
   readonly property var cursorRow: Model.rowByKey(rows, cursorKey)
-  readonly property var features: MicrovmState.featureState
-  readonly property var listActions: Model.listActions(features, MicrovmState.counts, MicrovmState.presets.length)
+  readonly property var features: MicrovmState.viewFeatures
+  readonly property var listActions: Model.listActions(features, MicrovmState.viewCounts, MicrovmState.presets.length)
   // p was pressed: the next key picks a preset or cancels, and nothing else.
   property bool presetArmed: false
 
@@ -223,6 +236,7 @@ FocusScope {
     else if (target === "review") review.forceActiveFocus()
     else if (target === "secrets") secretSourceItem.forceActiveFocus()
     else if (target === "forwarding") focusForwarding(0)
+    else if (target === "hosts") hostsPane.forceActiveFocus()
     else {
       // Taking focus away from the filter is the operation, not a tidy-up:
       // keyCatcher's `blocked` includes filterField.activeFocus, so leaving the
@@ -247,6 +261,7 @@ FocusScope {
   // c, IPC create, or the menu's {"create":true}. preset: its index, if one was picked.
   function openForm(kind, field, preset) {
     root.formRequest = null
+    if (!MicrovmState.localOnly()) return
     if (!MicrovmState.featureState.upstreamOk) {
       // While checking, the line under the list says so by itself.
       if (MicrovmState.upstreamReady) MicrovmState.lastError = MicrovmState.upstreamError
@@ -281,8 +296,8 @@ FocusScope {
 
   // A permanent form, valid: show the exact line and the commands first.
   property var reviewForm: null
-  readonly property string reviewSnippet: reviewForm ? (Model.machineSnippet(reviewForm, MicrovmState.allRows, MicrovmState.templates, MicrovmState.home, MicrovmState.vmStateDir, root.features) || "") : ""
-  readonly property var reviewArgvs: reviewForm ? (Model.submitArgvs(reviewForm, MicrovmState.allRows, MicrovmState.templates, MicrovmState.home, MicrovmState.vmStateDir, root.features) || []) : []
+  readonly property string reviewSnippet: reviewForm ? (Model.machineSnippet(reviewForm, MicrovmState.allRows, MicrovmState.templates, MicrovmState.home, MicrovmState.vmStateDir, MicrovmState.featureState) || "") : ""
+  readonly property var reviewArgvs: reviewForm ? (Model.submitArgvs(reviewForm, MicrovmState.allRows, MicrovmState.templates, MicrovmState.home, MicrovmState.vmStateDir, MicrovmState.featureState) || []) : []
 
   function openReview(form) {
     root.reviewForm = form
@@ -337,7 +352,7 @@ FocusScope {
   function dismiss() {
     formRequest = null
     presetArmed = false
-    if (mode === "secrets" || mode === "forwarding") setMode("list")
+    if (mode === "secrets" || mode === "forwarding" || mode === "hosts") setMode("list")
     view = "list"
     helpOpen = false
     agentNotice = ""
@@ -355,10 +370,11 @@ FocusScope {
   // before running anything, so a stale button cannot slip past.
   function dispatch(key, verb) {
     root.formRequest = null
-    var row = Model.rowByKey(MicrovmState.allRows, key)
+    var host = MicrovmState.remoteHost
+    var row = Model.rowByKey(MicrovmState.viewAllRows, key)
     if (!row) return
-    if (verb === "console") { if (MicrovmState.console_(row)) root.closeRequested(); return }
-    if (verb === "logs") { if (MicrovmState.logs(row)) root.closeRequested(); return }
+    if (verb === "console") { if (MicrovmState.console_(row, host)) root.closeRequested(); return }
+    if (verb === "logs") { if (MicrovmState.logs(row, host)) root.closeRequested(); return }
     if (verb === "copy") { MicrovmState.copyName(row.name); return }
     if (verb === "copySsh") { MicrovmState.copySsh(row); return }
     if (verb === "duplicate") { if (Model.actionFor(row, root.features, "duplicate")) openDuplicate(row); return }
@@ -502,6 +518,47 @@ FocusScope {
     return false
   }
 
+  // --------------------------------------------------------------- hosts
+
+  property int hostIndex: 0
+  property string hostNotice: ""
+  // A build or change under way is this machine's, also while a host is shown.
+  readonly property string hereText: root.remoteHost !== "" ? " on this machine" : ""
+
+  function openHosts() {
+    root.hostNotice = ""
+    root.hostIndex = 0
+    MicrovmState.readHosts()
+    setMode("hosts")
+  }
+
+  function showHostAt(index) {
+    var row = MicrovmState.hostRows[index]
+    if (!row) return
+    root.hostIndex = index
+    root.hostNotice = row.shown && !(MicrovmState.remote && MicrovmState.remote.phase === "failed") ? "" : MicrovmState.showHost(row.name)
+    if (root.hostNotice === "") setMode("list")
+  }
+
+  function flipHostAt(index) {
+    var row = MicrovmState.hostRows[index]
+    if (!row) return
+    root.hostIndex = index
+    root.hostNotice = ""
+    if (row.name !== "") MicrovmState.setHostOn(row.name, !row.on)
+  }
+
+  function hostsKey(event) {
+    var last = MicrovmState.hostRows.length - 1
+    if (event.key === Qt.Key_Escape || event.text === "h") setMode("list")
+    else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) showHostAt(root.hostIndex)
+    else if (event.key === Qt.Key_Space) flipHostAt(root.hostIndex)
+    else if (event.key === Qt.Key_Down || event.key === Qt.Key_Tab || event.text === "j") root.hostIndex = Math.min(last, root.hostIndex + 1)
+    else if (event.key === Qt.Key_Up || event.key === Qt.Key_Backtab || event.text === "k") root.hostIndex = Math.max(0, root.hostIndex - 1)
+    else return
+    event.accepted = true
+  }
+
   // ---------------------------------------------------------- confirmation
 
   function ask(action, message, label) {
@@ -602,10 +659,12 @@ FocusScope {
       }
       return
     }
+    if (key === "h") { openHosts(); return }
+    if (root.remoteHost !== "" && Model.changesSomething(key)) { MicrovmState.localOnly(); return }
     if (key === "?") { root.helpOpen = true; return }
     if (key === "p") { if (root.listActions.presetPick) root.presetArmed = true; return }
     if (key === "/") { filterField.forceActiveFocus(); return }
-    if (key === "u") { MicrovmState.refresh(); MicrovmState.readPresets(); return }
+    if (key === "u") { MicrovmState.refreshNow(); return }
     if (key === "v") { root.view = root.view === "overview" ? "list" : "overview"; return }
     if (key === "z") { MicrovmState.stoppedChoice = !MicrovmState.showStopped; return }
     if (key === "n") { MicrovmState.sortByName = !MicrovmState.sortByName; return }
@@ -639,7 +698,7 @@ FocusScope {
   }
 
   readonly property var footerKeys: Model.listLegend(root.listActions, {
-    presetArmed: root.presetArmed, presets: MicrovmState.presets, log: MicrovmState.log.length > 0,
+    hosts: true, presetArmed: root.presetArmed, presets: MicrovmState.presets, log: MicrovmState.log.length > 0,
     overview: root.view === "overview", showStopped: MicrovmState.showStopped, byName: MicrovmState.sortByName })
 
   // A footer button does what its key does.
@@ -654,6 +713,7 @@ FocusScope {
     if (!cursorActive || !cursorRow) return ""
     var why = Model.hiddenReason(cursorRow, root.features, "console")
     if (why) return "enter: " + why
+    if (root.remoteHost !== "") return ""
     why = Model.hiddenReason(cursorRow, root.features, "edit")
     if (why) return "m: " + why
     return ""
@@ -687,11 +747,11 @@ FocusScope {
     }
 
     // The shell's catcher reads l as "right" and X as "delete" and hands on
-    // neither, so the list takes those two first.
+    // neither, and h as "left", so the list takes those three first.
     Item {
       id: earlyKeys
       Keys.onPressed: function(event) {
-        if (keyCatcher.blocked || (event.text !== "l" && event.text !== "X")) return
+        if (keyCatcher.blocked || (event.text !== "l" && event.text !== "X" && event.text !== "h")) return
         root.handleTextKey(event.text)
         event.accepted = true
       }
@@ -718,7 +778,8 @@ FocusScope {
       onDeleteRequested: {
         root.formRequest = null
         if (root.presetArmed) { root.presetArmed = false; return }
-        if (root.cursorActive && root.cursorRow) root.askRemove(root.cursorRow)
+        if (root.remoteHost !== "") MicrovmState.localOnly()
+        else if (root.cursorActive && root.cursorRow) root.askRemove(root.cursorRow)
       }
       onCloseRequested: {
         if (root.presetArmed) { root.presetArmed = false; return }
@@ -740,18 +801,20 @@ FocusScope {
         spacing: Style.spacing.panelGap
 
         PanelHero {
-          title: "MicroVMs"
-          meta: root.view === "overview"
+          title: "MicroVMs" + (root.remoteHost !== "" ? " on " + root.remoteHost : "")
+          meta: MicrovmState.remoteView
+            ? Model.remoteSummary(MicrovmState.viewAllRows, MicrovmState.remoteView, root.features.upstreamError)
+            : root.view === "overview"
             ? Model.overviewSummaryText(MicrovmState.allRows, MicrovmState.stats, MicrovmState.meminfo,
                 { reachable: MicrovmState.reachable, listError: MicrovmState.listError, upstreamError: MicrovmState.upstreamError })
             : Model.summaryText(MicrovmState.allRows, MicrovmState.reachable, MicrovmState.listError, MicrovmState.upstreamError)
-          foreground: root.foreground
+          foreground: root.remoteHost !== "" ? Commons.Color.accent : root.foreground
           fontFamily: root.fontFamily
-          iconOpacity: MicrovmState.counts.running > 0 ? 1.0 : 0.5
+          iconOpacity: MicrovmState.viewCounts.running > 0 ? 1.0 : 0.5
 
           iconComponent: Text {
             text: Model.Glyph.vm
-            color: MicrovmState.counts.failing > 0 ? Commons.Color.urgent : root.foreground
+            color: MicrovmState.viewCounts.failing > 0 ? Commons.Color.urgent : root.foreground
             font.family: root.fontFamily
             font.pixelSize: root.fontSize.display
           }
@@ -770,6 +833,15 @@ FocusScope {
             }
 
             PanelActionButton {
+              visible: root.mode === "list"
+              iconText: Model.Glyph.hosts
+              tooltipText: "Hosts  (h)"
+              foreground: root.remoteHost !== "" ? Commons.Color.accent : root.foreground
+              fontFamily: root.fontFamily
+              onClicked: root.handleTextKey("h")
+            }
+
+            PanelActionButton {
               iconText: Model.Glyph.keyboard
               tooltipText: "Keyboard shortcuts  (?)"
               foreground: root.foreground
@@ -782,10 +854,10 @@ FocusScope {
               tooltipText: "Refresh  (u)"
               foreground: root.foreground
               fontFamily: root.fontFamily
-              onClicked: { MicrovmState.refresh(); MicrovmState.readPresets() }
+              onClicked: MicrovmState.refreshNow()
 
               RotationAnimation on rotation {
-                running: MicrovmState.loading
+                running: MicrovmState.remote ? MicrovmState.remote.busy : MicrovmState.loading
                 from: 0
                 to: 360
                 duration: 900
@@ -852,7 +924,7 @@ FocusScope {
           rows: MicrovmState.allRows
           templates: MicrovmState.templates
           sshKeys: MicrovmState.sshKeys
-          features: root.features
+          features: MicrovmState.featureState   // this machine's, whatever the other surface shows
           covered: root.helpOpen
           hostHome: MicrovmState.home
           foreground: root.foreground
@@ -861,11 +933,15 @@ FocusScope {
           fontSize: root.fontSize
           surface: root.surface
           thinking: MicrovmState.thinking && MicrovmState.agentOwner === root.surface
-          agentError: MicrovmState.agentOwner === root.surface ? MicrovmState.agentError : root.agentNotice
+          agentError: root.agentNotice !== "" ? root.agentNotice : MicrovmState.agentOwner === root.surface ? MicrovmState.agentError : ""
           onSubmitted: function(form) { root.submitForm(form) }
           onReviewRequested: function(form) { root.openReview(form) }
           onCanceled: root.setMode("list")
-          onDescribeRequested: function(text) { if (MicrovmState.askAgent(text, root.surface) === "busy") root.agentNotice = root.otherSurfaceText }
+          onDescribeRequested: function(text) {
+            var said = MicrovmState.askAgent(text, root.surface)
+            root.agentNotice = said === "busy" ? root.otherSurfaceText
+              : said === "remote" ? "switch back to this machine first: esc, then h" : ""
+          }
           onCancelAgentRequested: MicrovmState.cancelAgent(root.surface)
 
           // The agent's proposal, once it arrives: converted per field,
@@ -955,7 +1031,7 @@ FocusScope {
 
               Text {
                 width: parent.width
-                readonly property string blocked: root.reviewForm ? Model.permanentBlocked(root.reviewForm, root.features) : ""
+                readonly property string blocked: root.reviewForm ? Model.permanentBlocked(root.reviewForm, MicrovmState.featureState) : ""
                 text: blocked !== "" ? blocked
                   : "Runs:\n" + Model.reviewCommandLines(root.reviewArgvs, root.reviewSnippet).join("\n")
                 textFormat: Text.PlainText
@@ -1255,6 +1331,120 @@ FocusScope {
           }
         }
 
+        // This machine and the hosts of the SSH configuration.
+        FocusScope {
+          id: hostsPane
+          visible: root.mode === "hosts"
+          anchors.fill: parent
+          readonly property int rowHeight: Math.max(Style.space(24), Math.ceil(root.fontSize.body * 2))
+          implicitHeight: hostsTitle.implicitHeight + hostsList.count * rowHeight + hostsNote.height + hostsFooter.implicitHeight + Style.spacing.md * 2
+          Keys.onPressed: function(event) { root.hostsKey(event) }
+
+          Text {
+            id: hostsTitle
+            width: parent.width
+            text: "Hosts"
+            textFormat: Text.PlainText
+            color: root.foreground
+            font.family: root.fontFamily
+            font.pixelSize: root.fontSize.body
+            font.bold: true
+          }
+
+          ListView {
+            id: hostsList
+            anchors { top: hostsTitle.bottom; topMargin: Style.spacing.md; left: parent.left; right: parent.right; bottom: hostsNote.top }
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            // A count: a new list must not rebuild a row under the pointer.
+            model: MicrovmState.hostRows.length
+            currentIndex: root.hostIndex
+            highlightMoveDuration: 0
+
+            delegate: CursorSurface {
+              id: hostRow
+              required property int index
+              readonly property var entry: MicrovmState.hostRows[index] || ({ name: "", label: "", on: false, gone: false, shown: false })
+              width: ListView.view.width
+              height: hostsPane.rowHeight
+              hasCursor: index === root.hostIndex
+              foreground: root.foreground
+
+              MouseArea {
+                anchors.fill: parent
+                cursorShape: Qt.PointingHandCursor
+                onClicked: root.showHostAt(hostRow.index)
+              }
+
+              Text {
+                id: hostMark
+                anchors { left: parent.left; leftMargin: Style.spacing.md; verticalCenter: parent.verticalCenter }
+                text: hostRow.entry.name === "" ? "●" : hostRow.entry.on ? "■" : "□"
+                textFormat: Text.PlainText
+                color: hostRow.entry.on ? Commons.Color.accent : root.dim
+                font.family: root.fontFamily
+                font.pixelSize: root.fontSize.body
+
+                MouseArea {
+                  anchors.centerIn: parent
+                  width: Math.max(parent.width, Style.space(24))
+                  height: hostsPane.rowHeight
+                  cursorShape: Qt.PointingHandCursor
+                  onClicked: if (hostRow.entry.name === "") root.showHostAt(hostRow.index); else root.flipHostAt(hostRow.index)
+                }
+              }
+
+              Text {
+                anchors { left: hostMark.right; leftMargin: Style.spacing.lg; right: hostState.left; rightMargin: Style.spacing.md; verticalCenter: parent.verticalCenter }
+                text: hostRow.entry.label
+                textFormat: Text.PlainText
+                elide: Text.ElideRight
+                color: hostRow.entry.gone ? root.dim : root.foreground
+                font.family: root.fontFamily
+                font.pixelSize: root.fontSize.body
+              }
+
+              Text {
+                id: hostState
+                anchors { right: parent.right; rightMargin: Style.spacing.md; verticalCenter: parent.verticalCenter }
+                text: hostRow.entry.shown ? "shown" : hostRow.entry.name === "" ? "" : hostRow.entry.gone && MicrovmState.sshNames !== null ? "not in ~/.ssh/config" : hostRow.entry.on ? "on" : "off"
+                textFormat: Text.PlainText
+                color: root.dim
+                font.family: root.fontFamily
+                font.pixelSize: root.fontSize.caption
+              }
+            }
+          }
+
+          Text {
+            id: hostsNote
+            anchors { left: parent.left; right: parent.right; bottom: hostsFooter.top; bottomMargin: Style.spacing.md }
+            readonly property string problem: root.hostNotice || MicrovmState.hostsProblem
+            text: problem !== "" ? problem
+              : MicrovmState.sshNames === null ? "Reading ~/.ssh/config…"
+              : MicrovmState.sshNames.length === 0 ? "No hosts in ~/.ssh/config. Add one there and it can be turned on here."
+              : "Names from ~/.ssh/config. Only a host that is on, and shown, is contacted. Nothing there can be changed yet."
+                + (MicrovmState.sshSkipped > 0 ? " Files not read (over 64 KiB, or more than 32): " + MicrovmState.sshSkipped + "." : "")
+            textFormat: Text.PlainText
+            color: problem !== "" ? Commons.Color.urgent : root.dim
+            font.family: root.fontFamily
+            font.pixelSize: root.fontSize.caption
+            wrapMode: Text.WordWrap
+          }
+
+          StepBar {
+            id: hostsFooter
+            anchors.bottom: parent.bottom
+            width: parent.width
+            foreground: root.foreground
+            dim: root.dim
+            fontFamily: root.fontFamily
+            fontSize: root.fontSize.caption
+            hint: "enter show   space on/off   esc back"
+            actions: [{ text: "Back", run: function() { root.setMode("list") } }]
+          }
+        }
+
         LogView {
           id: logView
           visible: root.mode === "log"
@@ -1276,7 +1466,7 @@ FocusScope {
           anchors.fill: parent
           rows: root.rows
           features: root.features
-          pendingKey: MicrovmState.pendingKey
+          pendingKey: root.remoteHost !== "" ? "" : MicrovmState.pendingKey   // not a namesake there
           pendingVerb: MicrovmState.pendingVerb
           cursorIndex: root.cursorIndex
           cursorActive: root.cursorActive
@@ -1287,8 +1477,8 @@ FocusScope {
           fontSize: root.fontSize
           cards: root.view === "overview"
           large: root.large
-          stats: MicrovmState.stats
-          history: MicrovmState.history
+          stats: root.remoteHost !== "" ? ({}) : MicrovmState.stats
+          history: root.remoteHost !== "" ? ({}) : MicrovmState.history
 
           onActionRequested: function(key, verb) { root.dispatch(key, verb) }
           onCursorRequested: function(key) { root.setCursor(key) }
@@ -1430,8 +1620,8 @@ FocusScope {
 
         Text {
           width: parent.width
-          visible: root.mode === "list" && MicrovmState.staleKeys.length > 0
-          text: Model.Glyph.alert + "  " + Model.staleText(MicrovmState.staleKeys)
+          visible: root.mode === "list" && (MicrovmState.remote ? MicrovmState.remote.stale : MicrovmState.staleKeys.length > 0)
+          text: Model.Glyph.alert + "  " + (MicrovmState.remote ? Model.remoteStaleText(MicrovmState.remote.problem) : Model.staleText(MicrovmState.staleKeys))
           textFormat: Text.PlainText
           color: root.foreground
           font.family: root.fontFamily
@@ -1449,10 +1639,11 @@ FocusScope {
           height: Math.max(implicitHeight, Math.ceil(root.fontSize.caption * 1.5))
           visible: MicrovmState.lastError === "" && root.mode === "list" && (text !== "" || root.rows.length > 0)
           text: Model.footerLine({
-            upstreamOk: root.features.upstreamOk, upstreamError: MicrovmState.upstreamError,
+            // The list itself says how a host's login is going.
+            upstreamOk: root.features.upstreamOk || (!!MicrovmState.remote && !root.features.upstreamError), upstreamError: root.features.upstreamError,
             presetArmed: root.presetArmed, agentNotice: root.agentNotice,
-            streaming: MicrovmState.streaming, streamTitle: MicrovmState.streamTitle, streamExit: MicrovmState.streamExit,
-            hint: root.hintText, rowPending: !!root.cursorRow && root.cursorRow.pending, apply: root.listActions.apply })
+            streaming: MicrovmState.streaming, streamTitle: MicrovmState.streamTitle + root.hereText, streamExit: MicrovmState.streamExit,
+            hint: root.hintText, rowPending: root.remoteHost === "" && !!root.cursorRow && root.cursorRow.pending, apply: root.listActions.apply })
           textFormat: Text.PlainText
           color: MicrovmState.streaming || root.listActions.apply ? Commons.Color.accent : root.dim
           font.family: root.fontFamily
@@ -1471,7 +1662,7 @@ FocusScope {
             anchors.right: keysText.left
             anchors.rightMargin: Style.spacing.md
             elide: Text.ElideRight
-            text: Model.footerText(MicrovmState.allRows, root.hiddenCount)
+            text: Model.footerText(MicrovmState.viewAllRows, root.hiddenCount)
             textFormat: Text.PlainText
             color: root.dim
             font.family: root.fontFamily
@@ -1485,7 +1676,7 @@ FocusScope {
             id: abandonButton
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
-            visible: MicrovmState.escapable && !MicrovmState.streaming
+            visible: MicrovmState.escapable && !MicrovmState.streaming && root.remoteHost === ""
             iconText: Model.Glyph.stop
             tooltipText: "Give up on " + MicrovmState.pendingVerb + "  (X)"
             foreground: root.foreground
@@ -1502,8 +1693,8 @@ FocusScope {
             elide: Text.ElideRight
             text: MicrovmState.mutating && !MicrovmState.streaming
               ? Model.workingText({ verb: MicrovmState.pendingVerb,
-                                    key: Model.pendingName(MicrovmState.pendingKey),
-                                    escapable: MicrovmState.escapable && !MicrovmState.streaming })
+                                    key: Model.pendingName(MicrovmState.pendingKey) + root.hereText,
+                                    escapable: MicrovmState.escapable && !MicrovmState.streaming && root.remoteHost === "" })
               : ""
             textFormat: Text.PlainText
             color: root.dim
