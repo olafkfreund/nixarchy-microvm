@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 74
 intent: intent/2026-12-30-74-easier-to-use.md
 ---
