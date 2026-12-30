@@ -10,14 +10,18 @@ const record = (file, body) => "\x1e" + file + "\x1f" + body
 const parsed = text => Model.parsePreset(JSON.stringify(text))
 
 test("presetsArgv is exact, bounded and uses argv only", () => {
-  const expected = ["timeout", "2", "find", "-L", "/home/u/.config/nixarchy/microvm/presets",
-    "-maxdepth", "1", "-type", "f", "-name", "*.json", "!", "-name", ".*",
+  const dir = "/home/u/.config/nixarchy/microvm/presets"
+  eq(Model.presetNamesArgv("/home/u/.config/"), ["timeout", "2", "find", "-L", dir,
+    "-maxdepth", "1", "-type", "f", "-name", "*.json", "!", "-name", ".*", "-printf", "\\036%f"])
+  eq(Model.presetNamesArgv(" "), null)
+  const expected = ["timeout", "2", "find", "-L", dir + "/a.json",
+    "-maxdepth", "0", "-type", "f",
     "(", "-size", "+16k", "-printf", "\\036%f\\037\\025", "-o",
     "-printf", "\\036%f\\037", "-exec", "cat", "{}", ";", ")"]
-  eq(Model.presetsArgv("/home/u/.config"), expected)
-  eq(Model.presetsArgv("/home/u/.config/"), expected)
-  eq(Model.presetsArgv(""), null)
-  eq(Model.presetsArgv("  "), null)
+  eq(Model.presetsArgv("/home/u/.config", ["a.json"]), expected)
+  eq(Model.presetsArgv("/home/u/.config/", ["a.json"]), expected)
+  eq(Model.presetsArgv("", ["a.json"]), null)
+  eq(Model.presetsArgv("  ", ["a.json"]), null)
   ok(!expected.includes("sh") && !expected.includes("-c"))
 })
 
@@ -32,7 +36,10 @@ test("presetsArgv reads regular visible JSON and marks oversized files", () => {
     fs.writeFileSync(path.join(dir, ".h.json"), "{}")
     fs.mkdirSync(path.join(dir, "d.json"))
     fs.writeFileSync(path.join(dir, "z.json"), "x".repeat(20 * 1024))
-    const run = cp.spawnSync(Model.presetsArgv(home)[0], Model.presetsArgv(home).slice(1), { encoding: "utf8" })
+    const read = argv => cp.spawnSync(argv[0], argv.slice(1), { encoding: "utf8" })
+    const names = Model.parsePresetNames(read(Model.presetNamesArgv(home)).stdout)
+    eq(names, ["a.json", "z.json"])
+    const run = read(Model.presetsArgv(home, names))
     eq(run.status, 0)
     eq(run.stdout.split("\x1e").filter(Boolean).sort(), ["a.json\x1f{}", "z.json\x1f\x15"])
   } finally { fs.rmSync(home, { recursive: true, force: true }) }

@@ -5,7 +5,7 @@ const STATE_DIR = "/home/user/.local/state/nixarchy/microvm"
 const rows = Model.rowsFor(Model.disposableRows(Model.parseVmList(LIST_JSON))
   .concat(Model.permanentRows(Model.parseUnits(UNITS_JSON), Model.parseMachineLines(APPS_NIX), Model.parsePending(PENDING_JSON))))
 const row = (kind, name) => Model.rowByName(rows, kind, name)
-const ALL = { upstreamOk: true, pkgScript: PKG }
+const ALL = { upstreamOk: true, pkgScript: PKG, shares: true }
 const NONE = { upstreamOk: true, pkgScript: "" }
 const verbs = (r, s) => Model.actionsFor(r, s).map(a => a.verb)
 
@@ -61,7 +61,7 @@ test("every argv is a string array, or null on bad input", () => {
     ok(argv.every(a => typeof a === "string" && a !== ""), JSON.stringify(argv))
   }
   for (const bad of ["", "a b", "$(id)", "-rf", "x;y", "../x", undefined]) {
-    for (const fn of [Model.consoleArgv, Model.runDetachArgv, Model.stopVmArgv, Model.rmVmArgv, Model.logsArgv, Model.optRemoveArgv, Model.copyArgv]) {
+    for (const fn of [Model.consoleArgv, Model.runDetachArgv, Model.stopVmArgv, Model.rmVmArgv, Model.logsArgv, Model.optRemoveArgv]) {
       eq(fn(bad), null, fn.name + " " + JSON.stringify(bad))
     }
     eq(Model.unitArgv("start", bad), null)
@@ -117,7 +117,7 @@ test("consoleTarget uses distinct app ids for same-named VMs and keeps the conso
   eq(Model.consoleTarget(Object.assign({}, disposable, { name: "-t1" }), ALL, [], ""), null)
   eq(Model.consoleTarget(row("disposable", "alice"), ALL, [], ""), null)
   eq(Model.consoleTarget(row("permanent", "p1"), ALL, [], ""), null)
-  eq(Model.consoleTarget(permanent, { upstreamOk: true, pendingSync: true }, [], ""), null)
+  eq(Model.consoleTarget(permanent, { upstreamOk: true, pendingUnsure: true }, [], ""), null)
 })
 
 test("console lookup matches the exact class and only uses validated addresses", () => {
@@ -212,8 +212,8 @@ test("a queued permanent change hides the console until pending state is current
   const pending = Object.assign({}, applied, { pending: true })
   eq(Model.verbForKey(pending, ALL, "enter"), null)
   eq(Model.hiddenReason(pending, ALL, "console"), "apply the queued change first")
-  eq(Model.verbForKey(applied, Object.assign({}, ALL, { pendingSync: true }), "enter"), null)
-  eq(Model.hiddenReason(applied, { upstreamOk: true, pendingSync: true }, "console"), "apply the queued change first")
+  eq(Model.verbForKey(applied, Object.assign({}, ALL, { pendingUnsure: true }), "enter"), null)
+  eq(Model.hiddenReason(applied, Object.assign({}, ALL, { pendingUnsure: true }), "console"), "waiting for the pending changes to be read")
   eq(Model.verbForKey(applied, ALL, "enter"), "console")
   eq(Model.hiddenReason(applied, ALL, "console"), "")
 })

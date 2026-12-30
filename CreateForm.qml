@@ -58,6 +58,9 @@ FocusScope {
   // What the agent said, drawn under the describe field.
   property string reasoning: ""
   property bool thinking: false
+  // The help sheet is over the form and holds the keyboard: an agent reply that
+  // lands now must not take it back. The view restores the focus on close.
+  property bool covered: false
   property string agentError: ""
   // The agent owner id MicrovmView uses, so pickPreset frees the same one.
   property string surface: ""
@@ -80,7 +83,7 @@ FocusScope {
   readonly property var check: Model.validateForm(form, rows, templates, hostHome, MicrovmState.vmStateDir, features)
   // A new permanent VM on a services.nix without the microvm row (#6).
   readonly property string blocked: Model.permanentBlocked(form, features)
-  readonly property var templateChoices: Model.templatesMatching(templates, form.template).slice(0, 6)
+  readonly property var templateChoices: Model.templatesMatching(templates, form.template, form.kind).slice(0, 6)
   readonly property string hiddenError: Model.hiddenFieldError(root.fields, root.check.errors)
   readonly property var keyChoices: Model.keysMatching(sshKeys, form.sshKey).slice(0, 6)
   readonly property string title: form.editing ? "Edit " + form.name : "New VM"
@@ -152,7 +155,7 @@ FocusScope {
     if (key === "kind" && value === "permanent") root.suggested = ""
     // Follow only a complete, known template: a cleared or half-typed one keeps
     // the current name and its ownership, and redraws nothing.
-    if (key === "template" && root.suggested !== "" && Model.isTemplate(value, root.templates)) {
+    if (key === "template" && root.suggested !== "" && Model.isTemplate(value, root.templates, next.kind)) {
       var followed = Model.followSuggestion(next, root.suggested, MicrovmState.allRows)
       if (followed !== "" && followed !== next.name) {
         next.name = followed
@@ -175,6 +178,7 @@ FocusScope {
   // left, and the next space would be typed into it. The sink holds the
   // keyboard instead; its keys bubble up to the handler below.
   function focusCurrent() {
+    if (root.covered) return
     var item = fieldRepeater.itemAt(root.fieldIndex)
     if (item && item.takesText) item.takeFocus()
     else keySink.forceActiveFocus()
@@ -275,6 +279,7 @@ FocusScope {
       return true
     }
     if (key === Qt.Key_Return || key === Qt.Key_Enter) {
+      if (event.isAutoRepeat) return true   // held since it closed the help sheet, say
       if (hasList && root.listIndex >= 0) { pick(root.listIndex); return true }
       if (root.current && root.current.key === "describe") {
         if (!root.thinking) root.describeRequested(String(root.form.describe || ""))
@@ -513,7 +518,7 @@ FocusScope {
                 }
                 onActiveFocusChanged: {
                   if (!activeFocus) return
-                  if (root.fieldIndex !== fieldItem.index) root.fieldIndex = fieldItem.index
+                  if (root.fieldIndex !== fieldItem.index) root.moveFieldTo(fieldItem.index)
                   // The first typed key replaces the suggestion.
                   if (fieldItem.modelData.key === "name" && root.suggested !== "" && text === root.suggested) selectAll()
                 }

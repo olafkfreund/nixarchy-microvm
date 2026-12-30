@@ -12,6 +12,11 @@ import "Model.js" as Model
 Item {
   id: root
 
+  // Hover moves the cursor only when the pointer itself moved, so a list that
+  // re-sorts under a still pointer keeps the VM the user chose. Measured in the
+  // window: the card shifts when it grows.
+  PointerMoveGate { id: pointerGate; referenceItem: root.Window.contentItem }
+
   property var rows: []
   // MicrovmState.featureState: the lock and the detected features, which
   // decide the buttons a row shows.
@@ -206,12 +211,12 @@ Item {
       hoverEnabled: true
       acceptedButtons: Qt.LeftButton
       cursorShape: card.enterVerb ? Qt.PointingHandCursor : Qt.ArrowCursor
-      onContainsMouseChanged: if (containsMouse) root.cursorRequested(card.row.key)
+      onPositionChanged: function(mouse) { if (pointerGate.moved(cardMouse, mouse)) root.cursorRequested(card.row.key) }
       onClicked: if (card.enterVerb) root.actionRequested(card.row.key, card.enterVerb)
     }
 
     PanelToolTip {
-      visible: cardMouse.containsMouse && card.enterVerb !== ""
+      visible: cardMouse.containsMouse && card.hasCursor && card.enterVerb !== ""
       text: "Open the console of " + card.row.name + "  (enter)"
       fontFamily: root.fontFamily
     }
@@ -400,12 +405,12 @@ Item {
       hoverEnabled: true
       acceptedButtons: Qt.LeftButton
       cursorShape: rowSurface.enterVerb ? Qt.PointingHandCursor : Qt.ArrowCursor
-      onContainsMouseChanged: if (containsMouse) root.cursorRequested(rowSurface.row.key)
+      onPositionChanged: function(mouse) { if (pointerGate.moved(rowMouse, mouse)) root.cursorRequested(rowSurface.row.key) }
       onClicked: if (rowSurface.enterVerb) root.actionRequested(rowSurface.row.key, rowSurface.enterVerb)
     }
 
     PanelToolTip {
-      visible: rowMouse.containsMouse && rowSurface.enterVerb !== ""
+      visible: rowMouse.containsMouse && rowSurface.hasCursor && rowSurface.enterVerb !== ""
       text: "Open the console of " + rowSurface.row.name + "  (enter)"
       fontFamily: root.fontFamily
     }

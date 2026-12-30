@@ -59,18 +59,18 @@ test("the host side of a share rejects . and .. segments (#22)", () => {
 test("share tags are sanitised into the parser's own class (#22)", () => {
   const tags = (sn) => [...sn.matchAll(/tag = "([^"]*)"/g)].map(m => m[1])
 
-  const plus = snippet({ shares: "~/c++:/mnt/c++" })
-  eq(tags(plus), ["c--"])
+  const plus = snippet({ shares: "~/c++:/mnt/c.x" })
+  eq(tags(plus), ["c-x"])
   ok(plus.indexOf('source = "/home/user/c++"') !== -1, "the source keeps its + characters")
-  eq(Model.parseMachineSnippet(plus).shares, "/home/user/c++:/mnt/c++")
+  eq(Model.parseMachineSnippet(plus).shares, "/home/user/c++:/mnt/c.x")
 
   // 58 leaves room for a "-NN" suffix inside the parser's 64.
   const long = snippet({ shares: "/a:/mnt/" + "x".repeat(65) })
   eq(tags(long)[0].length, 58)
   ok(Model.parseMachineSnippet(long), "and it still reads back")
 
-  const clash = snippet({ shares: "/a:/mnt/c++ /b:/mnt/c--" })
-  eq(tags(clash), ["c--", "c---2"])
+  const clash = snippet({ shares: "/a:/mnt/c.x /b:/mnt/c-x" })
+  eq(tags(clash), ["c-x", "c-x-2"])
   ok(tags(clash).every(t => t.length <= 64))
   ok(Model.parseMachineSnippet(clash))
 
@@ -169,13 +169,15 @@ test("shares cannot repeat a normalized guest path within one machine", () => {
   eq(errors({ shares: "/a:/mnt/src" }), {}) // p1 uses this path in a different VM
 })
 
-test("permanent read-write shares require upstream support when features are given", () => {
+test("permanent shares, read-only ones too, require upstream support when features are given", () => {
   const check = (shares, features) => Model.validateForm(form({ shares }), rows, TEMPLATES, HOME, STATE_DIR, features).errors
-  const unsupported = { shares: "this nixarchy has no read-write shares; update nixarchy" }
+  const unsupported = { shares: "this nixarchy cannot protect shares; update nixarchy" }
   eq(check("/a:/mnt/a:rw", { shares: false }), unsupported)
   eq(check("/a:/mnt/a:rw", {}), unsupported)
   eq(check("/a:/mnt/a:rw", { shares: true }), {})
-  eq(check("/a:/mnt/a:ro", { shares: false }), {})
+  eq(check("/a:/mnt/a:ro", { shares: false }), unsupported)
+  eq(check("/a:/mnt/a:ro", { shares: true }), {})
+  eq(check("", { shares: false }), {})
 })
 
 test("share tags are the guest basename, unique, and never a built-in", () => {
@@ -185,10 +187,10 @@ test("share tags are the guest basename, unique, and never a built-in", () => {
 })
 
 test("machineSnippet writes every field, defaults included, from validated values only", () => {
-  eq(snippet({ template: "python", memory: "4096", cores: "2", sshPort: "2223", shares: "~/src:/mnt/src", sshKey: KEY + " me@here" }), SNIPPET.replace("sshPort = 2222", "sshPort = 2223"))
+  eq(snippet({ template: "python", memory: "4096", cores: "2", sshPort: "2223", shares: "~/src:/mnt/src", sshKey: KEY + " me@here" }), SNIPPET.replace("sshPort = 2222", "sshPort = 2223").replace('tag = "src";', 'tag = "src"; readOnly = true;'))
   eq(snippet({}), '{ template = "shell"; autostart = true; memory = 1024; cores = 1; sshPort = null; shares = [ ]; }')
   eq(snippet({ autostart: false, shares: "/a:/mnt/a /b:/mnt/a" }), null)
-  eq(snippet({ autostart: false, shares: "/a:/mnt/a /b:/data/a" }), '{ template = "shell"; autostart = false; memory = 1024; cores = 1; sshPort = null; shares = [ { source = "/a"; mountPoint = "/mnt/a"; tag = "a"; } { source = "/b"; mountPoint = "/data/a"; tag = "a-2"; } ]; }')
+  eq(snippet({ autostart: false, shares: "/a:/mnt/a /b:/data/a" }), '{ template = "shell"; autostart = false; memory = 1024; cores = 1; sshPort = null; shares = [ { source = "/a"; mountPoint = "/mnt/a"; tag = "a"; readOnly = true; } { source = "/b"; mountPoint = "/data/a"; tag = "a-2"; readOnly = true; } ]; }')
   eq(snippet({ shares: "~/src:/mnt/src:rw", template: "python", memory: "4096", cores: "2", sshPort: "2223", sshKey: KEY }), SNIPPET.replace("sshPort = 2222", "sshPort = 2223").replace('tag = "src";', 'tag = "src"; readOnly = false;'))
   eq(snippet({ name: "$(id)" }), null)
   eq(snippet({ shares: "/a:/nix" }), null)
@@ -211,9 +213,9 @@ test("parse(emit(f)) equals f's normalised fields, across the field space (#22)"
     "/a:/mnt/a /b:/mnt/b /c:/mnt/c",
     "/a:/mnt/a:ro /b:/mnt/b:rw /c:/mnt/c",
     "~/src:/mnt/src",
-    "~/c++:/mnt/c++",
+    "~/c++:/mnt/c.x",
     "/a:/mnt/" + "x".repeat(65),
-    "/a:/mnt/c++ /b:/mnt/c--",
+    "/a:/mnt/c.x /b:/mnt/c-x",
   ]
   let checked = 0
   for (const template of ["shell", "python"]) {

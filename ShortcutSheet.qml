@@ -7,7 +7,7 @@ import "Model.js" as Model
 // The `?` sheet. Omarchy is a keyboard-first shell, so the panel says out
 // loud what it listens for rather than leaving it to the tooltips. The list
 // itself lives in Model.SHORTCUTS, which the docs quote too. It is taller than
-// the bar popup, so it scrolls: j/k from the view call scroll().
+// the bar popup, so it scrolls: j/k call scroll().
 Item {
   id: root
 
@@ -19,7 +19,8 @@ Item {
 
   readonly property color dim: Qt.darker(foreground, 1.5)
 
-  signal dismissed()
+  // byEnter: that Enter's auto-repeat must not reach what the sheet covered.
+  signal dismissed(bool byEnter)
 
   visible: opened
   onOpenedChanged: if (opened) flick.contentY = 0
@@ -29,13 +30,24 @@ Item {
     flick.contentY = Math.max(0, Math.min(flick.contentHeight - flick.height, flick.contentY + step))
   }
 
+  // The sheet holds the keyboard while it is open, so nothing behind it can
+  // act. Every key stops here; a lone modifier is not an answer (? is Shift+/).
+  Keys.onPressed: function(event) {
+    event.accepted = true
+    if (event.key === Qt.Key_J || event.key === Qt.Key_Down) { root.scroll(1); return }
+    if (event.key === Qt.Key_K || event.key === Qt.Key_Up) { root.scroll(-1); return }
+    if (event.isAutoRepeat || event.key === Qt.Key_Shift || event.key === Qt.Key_Control ||
+        event.key === Qt.Key_Alt || event.key === Qt.Key_AltGr || event.key === Qt.Key_Meta) return
+    root.dismissed(event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
+  }
+
   Rectangle {
     anchors.fill: parent
     color: Qt.rgba(root.background.r, root.background.g, root.background.b, 0.97)
 
     MouseArea {
       anchors.fill: parent
-      onClicked: root.dismissed()
+      onClicked: root.dismissed(false)
     }
 
     Flickable {

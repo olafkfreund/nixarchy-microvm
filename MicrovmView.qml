@@ -87,6 +87,8 @@ FocusScope {
 
   Connections {
     target: MicrovmState
+    // Deferred: featureState follows upstreamReady in the same pass.
+    function onUpstreamReadyChanged() { Qt.callLater(root.openRequestedForm) }
     function onPermanentWritten(name, owner) {
       if (root.opened && owner === root.surface && !root.confirmOpen)
         root.ask(function() { root.apply() }, "Apply now? nixarchy-apply rebuilds the whole system from apps.nix, in a terminal.", "Apply")
@@ -123,6 +125,10 @@ FocusScope {
     closeConfirm()
   }
   property bool helpOpen: false
+  onHelpOpenChanged: {
+    if (helpOpen) formRequest = null
+    Qt.callLater(root.focusForMode)
+  }
 
   property int cursorIndex: 0
   // The cursor's identity. cursorIndex is a cache of where this key currently
@@ -172,6 +178,7 @@ FocusScope {
   // the list. Never touches the stream or its log: a build in flight
   // survives any number of closes.
   function reset() {
+    formRequest = null
     clearForwarding()
     mode = "list"
     presetArmed = false
@@ -202,8 +209,9 @@ FocusScope {
   function focusForMode() {
     // A Qt.callLater can land after the view is destroyed, when the Model import is null.
     if (!Model) return
-    var target = Model.focusTarget({ mode: root.mode, confirmOpen: root.confirmOpen })
-    if (target === "log") logView.forceActiveFocus()
+    var target = Model.focusTarget({ mode: root.mode, confirmOpen: root.confirmOpen, helpOpen: root.helpOpen })
+    if (target === "help") helpSheet.forceActiveFocus()
+    else if (target === "log") logView.forceActiveFocus()
     else if (target === "form") createForm.focusCurrent()
     else if (target === "review") review.forceActiveFocus()
     else if (target === "secrets") secretSourceItem.forceActiveFocus()
@@ -220,10 +228,22 @@ FocusScope {
     }
   }
 
-  // c, IPC create, or the menu's {"create":true}.
-  function openForm(kind, field) {
+  // A form asked for before the checks finished, opened when they do. Going
+  // anywhere else first drops it.
+  property var formRequest: null
+  function openRequestedForm() {
+    var r = root.formRequest
+    if (!r || !MicrovmState.upstreamReady) return
+    openForm(r.kind, r.field, r.preset)
+  }
+
+  // c, IPC create, or the menu's {"create":true}. preset: its index, if one was picked.
+  function openForm(kind, field, preset) {
+    root.formRequest = null
     if (!MicrovmState.featureState.upstreamOk) {
-      MicrovmState.lastError = MicrovmState.upstreamError || "checking nixarchy…"
+      // While checking, the line under the list says so by itself.
+      if (MicrovmState.upstreamReady) MicrovmState.lastError = MicrovmState.upstreamError
+      else root.formRequest = { kind: kind, field: field, preset: preset }
       return
     }
     setMode("form")
@@ -232,12 +252,14 @@ FocusScope {
     // rather than writing the property directly.
     MicrovmState.resetAgent(root.surface)
     createForm.start(kind || "disposable", field)
+    if (preset !== undefined) createForm.pickPreset(preset)
   }
 
   // m on a row: the template of a disposable VM, every field of a
   // permanent one.
   function openEdit(row) {
     setMode("form")
+    MicrovmState.lastError = ""   // "close it and edit again" has been done
     MicrovmState.resetAgent(root.surface)
     createForm.startEdit(row)
   }
@@ -278,6 +300,7 @@ FocusScope {
   }
 
   function setMode(next) {
+    root.formRequest = null
     // Read the old mode before assigning: leaving the form ends any call it
     // started, so a reply cannot land against a form that is gone.
     if (root.mode === "form" && next !== "form") MicrovmState.resetAgent(root.surface)
@@ -292,6 +315,7 @@ FocusScope {
 
   // Called when the surface closes.
   function dismiss() {
+    formRequest = null
     presetArmed = false
     if (mode === "secrets" || mode === "forwarding") setMode("list")
     view = "list"
@@ -310,6 +334,7 @@ FocusScope {
   // turns into something that happens. The singleton asks actionsFor again
   // before running anything, so a stale button cannot slip past.
   function dispatch(key, verb) {
+    root.formRequest = null
     var row = Model.rowByKey(MicrovmState.allRows, key)
     if (!row) return
     if (verb === "console") { if (MicrovmState.console_(row)) root.closeRequested(); return }
@@ -512,6 +537,7 @@ FocusScope {
   // that walks out of it; the first Down lands on the first row
   // (Model.stepCursor).
   function moveCursor(delta) {
+    root.formRequest = null
     var next = Model.stepCursor(cursorActive, cursorIndex, delta, rows.length)
     if (next.toFilter) {
       filterField.forceActiveFocus()
@@ -530,6 +556,7 @@ FocusScope {
   function setCursor(key) {
     for (var i = 0; i < rows.length; i++) {
       if (rows[i].key === key) {
+        formRequest = null
         cursorActive = true
         cursorFromKeyboard = false
         cursorKey = key
@@ -540,18 +567,16 @@ FocusScope {
   }
 
   function handleTextKey(key) {
+    root.formRequest = null
     if (root.presetArmed) {
       root.presetArmed = false
       var armedPick = Model.presetIndex(key, MicrovmState.presets.length)
       if (armedPick >= 0 && root.listActions.presetPick) {
-        openForm("disposable", "name")
-        // openForm refuses until the upstream verdict; never fill a hidden form.
-        if (root.mode === "form") createForm.pickPreset(armedPick)
+        openForm("disposable", "name", armedPick)
       }
       return
     }
-    if (key === "?") { root.helpOpen = !root.helpOpen; return }
-    if (root.helpOpen) { root.helpOpen = false; return }
+    if (key === "?") { root.helpOpen = true; return }
     if (key === "p") { if (root.listActions.presetPick) root.presetArmed = true; return }
     if (key === "/") { filterField.forceActiveFocus(); return }
     if (key === "u") { MicrovmState.refresh(); MicrovmState.readPresets(); return }
@@ -560,9 +585,7 @@ FocusScope {
     if (key === "o") { openLog(); return }
     var pick = Model.presetIndex(key, MicrovmState.presets.length)
     if (pick >= 0 && Model.startHere(root.emptyInputs)) {
-      openForm("disposable", "name")
-      // openForm refuses until the upstream verdict; never fill a hidden form.
-      if (root.mode === "form") createForm.pickPreset(pick)
+      openForm("disposable", "name", pick)
       return
     }
     if (key === "c") { openForm("disposable", "name"); return }
@@ -633,23 +656,22 @@ FocusScope {
 
       onMoveRequested: function(dx, dy) {
         if (root.presetArmed) { root.presetArmed = false; return }
-        if (root.helpOpen) { if (dy !== 0) helpSheet.scroll(dy); return }
         if (dy !== 0) root.moveCursor(dy)
       }
       onActivateRequested: {
         if (root.swallowEnter) return
         if (root.presetArmed) { root.presetArmed = false; return }
-        if (root.helpOpen) root.helpOpen = false
-        else root.keyAtCursor("enter")
+        root.formRequest = null
+        root.keyAtCursor("enter")
       }
       onDeleteRequested: {
+        root.formRequest = null
         if (root.presetArmed) { root.presetArmed = false; return }
-        if (!root.helpOpen && root.cursorActive && root.cursorRow) root.askRemove(root.cursorRow)
+        if (root.cursorActive && root.cursorRow) root.askRemove(root.cursorRow)
       }
       onCloseRequested: {
         if (root.presetArmed) { root.presetArmed = false; return }
-        if (root.helpOpen) root.helpOpen = false
-        else root.closeRequested()
+        root.closeRequested()
       }
       onTabRequested: function(direction) {
         if (root.presetArmed) { root.presetArmed = false; return }
@@ -699,7 +721,7 @@ FocusScope {
               tooltipText: "Refresh  (u)"
               foreground: root.foreground
               fontFamily: root.fontFamily
-              onClicked: MicrovmState.refresh()
+              onClicked: { MicrovmState.refresh(); MicrovmState.readPresets() }
 
               RotationAnimation on rotation {
                 running: MicrovmState.loading
@@ -735,9 +757,11 @@ FocusScope {
             (activeFocus ? "" : "   /")
           onTextChanged: {
             root.filterText = text
-            root.cursorIndex = 0
-            root.cursorKey = ""
+            var c = Model.resolveCursor(root.rows, "", 0)
+            root.cursorKey = c.key
+            root.cursorIndex = c.index
           }
+          onActiveFocusChanged: if (activeFocus) root.formRequest = null
           Keys.onEscapePressed: {
             if (text.length > 0) text = ""
             else keyCatcher.forceActiveFocus()
@@ -768,6 +792,7 @@ FocusScope {
           templates: MicrovmState.templates
           sshKeys: MicrovmState.sshKeys
           features: root.features
+          covered: root.helpOpen
           hostHome: MicrovmState.home
           foreground: root.foreground
           fontFamily: root.fontFamily
@@ -816,7 +841,7 @@ FocusScope {
 
           Keys.onPressed: function(event) {
             if (event.key === Qt.Key_Escape) { root.setMode("form"); Qt.callLater(createForm.focusCurrent); event.accepted = true }
-            else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) { root.submitForm(root.reviewForm); event.accepted = true }
+            else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) { if (!event.isAutoRepeat) root.submitForm(root.reviewForm); event.accepted = true }
             else if (event.key === Qt.Key_J || event.key === Qt.Key_Down) { root.scrollReview(1); event.accepted = true }
             else if (event.key === Qt.Key_K || event.key === Qt.Key_Up) { root.scrollReview(-1); event.accepted = true }
           }
@@ -1295,19 +1320,11 @@ FocusScope {
         Text {
           width: parent.width
           visible: text !== "" && MicrovmState.lastError === "" && root.mode === "list"
-          text: {
-            if (!root.features.upstreamOk) return MicrovmState.upstreamError || "checking nixarchy…"
-            if (root.presetArmed) return Model.presetLine(MicrovmState.presets)
-            if (root.agentNotice !== "") return root.agentNotice
-            if (MicrovmState.streaming) return MicrovmState.streamTitle + " …   o to watch"
-            if (MicrovmState.streamExit >= 0) {
-              return MicrovmState.streamTitle + (MicrovmState.streamExit === 0 ? " finished" : " failed") + "   o shows the log"
-            }
-            if (root.cursorActive && root.hintText !== "" && root.cursorRow && root.cursorRow.pending)
-              return root.hintText + "   a applies"
-            if (root.listActions.apply) return "queued for the next rebuild · a applies now (nixarchy-apply, in a terminal)"
-            return root.hintText
-          }
+          text: Model.footerLine({
+            upstreamOk: root.features.upstreamOk, upstreamError: MicrovmState.upstreamError,
+            presetArmed: root.presetArmed, presets: MicrovmState.presets, agentNotice: root.agentNotice,
+            streaming: MicrovmState.streaming, streamTitle: MicrovmState.streamTitle, streamExit: MicrovmState.streamExit,
+            hint: root.hintText, rowPending: !!root.cursorRow && root.cursorRow.pending, apply: root.listActions.apply })
           textFormat: Text.PlainText
           color: MicrovmState.streaming || root.listActions.apply ? Commons.Color.accent : root.dim
           font.family: root.fontFamily
@@ -1362,6 +1379,7 @@ FocusScope {
               ? Model.workingText({ verb: MicrovmState.pendingVerb,
                                     key: Model.pendingName(MicrovmState.pendingKey),
                                     escapable: MicrovmState.escapable && !MicrovmState.streaming })
+              : root.mode !== "list" ? ""   // the form, review and log name their own keys
               : "? keys   c create" + (root.listActions.assist ? "   i describe" : "") + (root.listActions.apply ? "   a apply" : "") + "   esc close"
             textFormat: Text.PlainText
             color: root.foreground
@@ -1382,7 +1400,10 @@ FocusScope {
       background: Commons.Color.popups.background
       fontFamily: root.fontFamily
           fontSize: root.fontSize
-      onDismissed: root.helpOpen = false
+      onDismissed: function(byEnter) {
+        if (byEnter) root.swallowEnter = true
+        root.helpOpen = false
+      }
     }
 
     ConfirmDialog {

@@ -193,12 +193,26 @@ var KINDS = ["disposable", "permanent"]
 // This is the rule for acting on an existing VM. Creation is stricter
 // (isVmName, in the form section), so an existing VM is never stranded.
 function isReportedName(value) {
-  return /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(String(value === undefined || value === null ? "" : value))
+  return /^[A-Za-z0-9][A-Za-z0-9_-]{0,254}$/.test(String(value === undefined || value === null ? "" : value))
+}
+
+// What the list shows: nixarchy prints one entry per state folder, so a name an
+// older nixarchy allowed is still there. Never enough to act on the VM.
+function isListedName(value) {
+  return /^[A-Za-z0-9_-]{1,255}$/.test(String(value === undefined || value === null ? "" : value))
 }
 
 function isTemplateName(value) {
   return /^[a-z][a-z0-9-]{0,31}$/.test(String(value === undefined || value === null ? "" : value))
 }
+
+// A host profile (programs.nixarchy.services.microvm.profiles) has upstream's
+// wider grammar. It is a template for disposable VMs only.
+function isProfileName(value) {
+  return /^[A-Za-z][A-Za-z0-9_-]*$/.test(String(value === undefined || value === null ? "" : value))
+}
+
+var NIX_RESERVED = ["if", "then", "else", "assert", "with", "let", "in", "inherit", "rec"]
 
 // A name that may stand as an unquoted Nix attribute: the floor for every
 // writer that touches apps.nix. Laxer than isVmName, the rule for what this
@@ -207,7 +221,7 @@ function isTemplateName(value) {
 // a Nix syntax error, while `{ a_b = 1; }` is fine, so an underscore is in and
 // anywhere. `'` is legal in Nix and left out on purpose.
 function isNixAttrName(value) {
-  return /^[A-Za-z_][A-Za-z0-9_-]{0,63}$/.test(String(value === undefined || value === null ? "" : value))
+  return NIX_RESERVED.indexOf(String(value)) === -1 && /^[A-Za-z_][A-Za-z0-9_-]{0,63}$/.test(String(value === undefined || value === null ? "" : value))
 }
 
 var OPT_PREFIX = "programs.nixarchy.services.microvm.machines."
@@ -298,10 +312,10 @@ function parseVmList(raw) {
   var list = parseJsonArray(raw)
   for (var i = 0; i < list.length; i++) {
     var item = list[i] || {}
-    if (!isReportedName(item.name)) continue
+    if (!isListedName(item.name)) continue
     out.push({
       name: String(item.name),
-      template: isTemplateName(item.template) ? String(item.template) : "?",
+      template: isProfileName(item.template) ? String(item.template) : "?",
       running: item.running === true,
       dir: sanitize(item.dir, 4096),
       shares: parseShareList(item.shares),
@@ -321,8 +335,10 @@ function parseTemplates(raw) {
   var list = parseJsonArray(raw)
   for (var i = 0; i < list.length; i++) {
     var item = list[i] || {}
-    if (!isTemplateName(item.name)) continue
-    out.push({ name: String(item.name), label: sanitize(item.label, 40) || String(item.name), note: sanitize(item.note, 400) })
+    // The note is the only mark upstream puts on a host profile.
+    var profile = item.note === "Host profile"
+    if (!(profile ? isProfileName(item.name) : isTemplateName(item.name))) continue
+    out.push({ name: String(item.name), label: sanitize(item.label, 40) || String(item.name), note: sanitize(item.note, 400), profile: profile })
   }
   return out
 }
@@ -387,30 +403,49 @@ function parseMachineLines(text) {
     var body = line.substring(0, marker.index)
     var assign = body.match(/^\s*programs\.nixarchy\.services\.microvm\.machines\.([A-Za-z0-9_-]+)\s*=\s*([\s\S]*?);\s*$/)
     var fields = assign && assign[1] === name ? parseMachineSnippet(assign[2]) : null
-    out.push({ name: name, ownership: fields && isNixAttrName(name) ? "managed" : "managed-unsupported", fields: fields, line: trim(line) })
+    out.push({ name: name, ownership: fields && isNixAttrName(name) ? "managed" : "managed-unsupported", fields: fields, line: trim(line), raw: line })
   }
   return out
 }
 
 // `nixarchy-pkg pending`: {ok, neverApplied, count, changes: [{marker, …}]}.
 // A machine line's marker is "opt:<path>"; the service row's is ":microvm".
+// No prototype on the map: a VM called "constructor" is not a queued one.
+function emptyPending() {
+  return { ok: false, neverApplied: false, machines: Object.create(null), service: false, writing: false }
+}
+
 function parsePending(raw) {
-  var out = { ok: false, neverApplied: false, machines: {}, service: false }
+  var out = emptyPending()
   var obj = null
   try { obj = JSON.parse(String(raw || "")) } catch (e) { return out }
   if (!obj || obj.ok !== true) return out
   out.ok = true
   out.neverApplied = obj.neverApplied === true
+  out.writing = obj.writing === true
   var changes = obj.changes && typeof obj.changes.length === "number" ? obj.changes : []
   for (var i = 0; i < changes.length; i++) {
     var marker = String((changes[i] || {}).marker || "")
     if (marker === ":microvm") out.service = true
     else if (marker.indexOf("opt:" + OPT_PREFIX) === 0) {
       var name = marker.substring(("opt:" + OPT_PREFIX).length)
-      if (isReportedName(name)) out.machines[name] = String(changes[i].change || "")
+      if (isReportedName(name) || isNixAttrName(name)) out.machines[name] = String(changes[i].change || "")
     }
   }
   return out
+}
+
+// Whether what is queued is unknown: no nixarchy.pkg to ask, no good reply yet,
+// a stale one, a read still due, or a write or an apply running right now.
+function pendingUnsure(state) {
+  var s = state || {}
+  return !s.pkgScript || !s.pending || s.pending.ok !== true || s.pending.writing === true || s.stale === true || s.sync === true
+}
+
+// Whether the bar's slow poll has to read it too, so the dot can clear.
+function pendingDue(pending, sync) {
+  var p = pending || {}
+  return sync === true || p.service === true || Object.keys(p.machines || {}).length > 0
 }
 
 // ---------------------------------------------------------------- rows
@@ -441,7 +476,8 @@ function baseRow(kind, name) {
     shares: "",
     secrets: [],
     timing: null,
-    line: ""
+    line: "",
+    raw: ""
   }
 }
 
@@ -463,8 +499,10 @@ function disposableRows(vms) {
 
 // Units and apps.nix lines, joined by name. A line with no unit is a machine
 // nixarchy has not built yet (runtime "none"); a unit with no line was
-// declared somewhere this plugin cannot edit (ownership "flake").
-function permanentRows(units, machines, pending) {
+// declared somewhere this plugin cannot edit (ownership "flake"). systemd lists
+// only loaded units, so with a sure pending read (unsure === false) a line that
+// is not newly added was applied, and its machine is stopped, not unbuilt.
+function permanentRows(units, machines, pending, unsure) {
   var byName = Object.create(null)
   var fromLine = Object.create(null)
   var order = []
@@ -474,6 +512,7 @@ function permanentRows(units, machines, pending) {
     fromLine[row.name] = true
     row.ownership = list[m].ownership
     row.line = list[m].line
+    row.raw = list[m].raw || ""
     var f = list[m].fields
     if (f) {
       row.template = f.template
@@ -497,6 +536,7 @@ function permanentRows(units, machines, pending) {
     byName[name].runtime = us[u].active === "active" ? "running" : us[u].active === "failed" ? "failed" : "stopped"
   }
   var p = pending && pending.machines ? pending.machines : {}
+  function queued(name) { return Object.prototype.hasOwnProperty.call(p, name) }
   var names = Object.keys(p)
   for (var n = 0; n < names.length; n++) {
     var removed = names[n]
@@ -509,8 +549,12 @@ function permanentRows(units, machines, pending) {
   }
   var out = []
   for (var i = 0; i < order.length; i++) {
-    byName[order[i]].pending = p[order[i]] !== undefined
-    out.push(byName[order[i]])
+    var r = byName[order[i]]
+    r.pending = queued(r.name)
+    // isReportedName: "stopped" offers start and logs, which need a unit name.
+    if (r.runtime === "none" && fromLine[r.name] && isReportedName(r.name) && unsure === false && pending && pending.ok
+        && !pending.neverApplied && !(r.pending && p[r.name] === "added")) r.runtime = "stopped"
+    out.push(r)
   }
   return out
 }
@@ -741,6 +785,7 @@ function reviewCommandLines(argvs, snippet) {
 function focusTarget(state) {
   var s = state || {}
   if (s.confirmOpen) return "confirm"
+  if (s.helpOpen) return "help"
   if (s.mode === "log" || s.mode === "form" || s.mode === "review" || s.mode === "secrets" || s.mode === "forwarding") return s.mode
   return "list"
 }
@@ -928,7 +973,7 @@ function settingsFor(barConfig, id, defaults) {
 function isVmName(value, kind) {
   var text = String(value === undefined || value === null ? "" : value)
   return kind === "permanent"
-    ? /^[a-z][a-z0-9-]{0,31}$/.test(text)
+    ? NIX_RESERVED.indexOf(text) === -1 && /^[a-z][a-z0-9-]{0,31}$/.test(text)
     : /^[a-zA-Z][a-zA-Z0-9_-]{0,39}$/.test(text)
 }
 
@@ -949,8 +994,9 @@ function followSuggestion(form, prevSuggestion, rows) {
   return form.name === prevSuggestion ? suggestName(form.template, rows) : form.name
 }
 
-function isTemplate(value, templates) {
-  return isTemplateName(value) && templateNames(templates).indexOf(String(value)) !== -1
+// The catalogue holds only names that passed their own grammar.
+function isTemplate(value, templates, kind) {
+  return (templates || []).some(function(t) { return t.name === String(value) && !(kind === "permanent" && t.profile) })
 }
 
 function isInteger(value, min, max) {
@@ -1069,6 +1115,9 @@ function refusedShare(source, hostHome, stateDir) {
 }
 
 var BUILTIN_TAGS = ["ro-store", "hostdir"]
+// What a new line avoids: nixarchy's module also keeps work0 to work3. The
+// parser reads by the shorter list, so an older line stays editable.
+var RESERVED_TAGS = BUILTIN_TAGS.concat(["work0", "work1", "work2", "work3"])
 
 function tokens(value) {
   var text = trim(value)
@@ -1088,7 +1137,7 @@ function parseShares(value, hostHome, kind, stateDir) {
     if (parts[0] !== "~" && !isHostPath(parts[0])) return { error: "Host paths are absolute or ~/…, using " + PATH_CHARS + ", with no . or .. segments" }
     var guest = normalizeGuestPath(parts[1])
     if (!guest) return { error: "Guest paths are absolute, with no . or .. segments" }
-    if (kind === "disposable" && guest.indexOf("+") !== -1) return { error: "Disposable guest paths cannot contain +" }
+    if (guest.indexOf("+") !== -1) return { error: "Guest paths cannot contain +" }
     if (isReservedGuest(guest)) return { error: guest + " is already used inside the guest" }
     if (Object.prototype.hasOwnProperty.call(guests, guest)) return { error: "Two shares mount at " + guest }
     guests[guest] = true
@@ -1104,13 +1153,13 @@ function parseShares(value, hostHome, kind, stateDir) {
 // One virtiofs tag per share: the mount point's basename, suffixed when two
 // shares would collide, and never one guest.nix already uses.
 function shareTags(shares) {
-  var used = BUILTIN_TAGS.slice()
+  var used = RESERVED_TAGS.slice()
   var out = []
   for (var i = 0; i < (shares || []).length; i++) {
     // Only what the parser's tag class accepts, and short enough that the
     // collision suffix below cannot push it past the 64 that class allows.
     var base = (shares[i].mountPoint.replace(/\/+$/, "").split("/").pop() || "share")
-      .replace(/[^A-Za-z0-9_.-]/g, "-").slice(0, 58) || "share"
+      .replace(/[^A-Za-z0-9_-]/g, "-").slice(0, 58) || "share"
     var tag = base
     for (var n = 2; used.indexOf(tag) !== -1; n++) tag = base + "-" + n
     used.push(tag)
@@ -1122,7 +1171,7 @@ function shareTags(shares) {
 // A public key as ssh-keygen writes it: type, base64, and a comment we drop.
 // Only the first two words are kept, so the line inside "…" in Nix can hold
 // nothing but this character set.
-var SSH_KEY = /^(ssh-ed25519|ecdsa-sha2-nistp(256|384|521)|ssh-rsa|sk-ssh-ed25519@openssh\.com) ([A-Za-z0-9+\/]+={0,3})(\s|$)/
+var SSH_KEY = /^(ssh-ed25519|ecdsa-sha2-nistp(256|384|521)|ssh-rsa|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com) ([A-Za-z0-9+\/]+={0,3})(\s|$)/
 
 function normalizeSshKey(value) {
   var m = String(value || "").replace(/^\s+/, "").match(SSH_KEY)
@@ -1174,6 +1223,7 @@ function formFromRow(row) {
   f.name = row.name
   f.template = row.template || "shell"
   if (row.kind === "permanent") {
+    f.baseLine = String(row.raw || "")
     f.autostart = row.autostart !== false
     f.memory = String(row.memory || "1024")
     f.cores = String(row.cores || "1")
@@ -1183,6 +1233,16 @@ function formFromRow(row) {
     f.advanced = !!(f.sshPort || f.sshKey || f.shares)
   }
   return f
+}
+
+// Why an open edit may no longer be written, or "": it replaces the whole line,
+// so the line must still be the exact one the form was opened on.
+function editConflict(form, rows) {
+  var f = form || {}
+  if (f.kind !== "permanent" || f.editing !== true) return ""
+  var row = rowByName(rows, "permanent", trim(f.name))
+  return row && row.ownership === "managed" && row.raw === f.baseLine ? ""
+    : trim(f.name) + " changed since you opened this form: close it and edit again"
 }
 
 // {ok, errors: {field: text}, warnings: {field: text}}. An error blocks the
@@ -1200,7 +1260,9 @@ function validateForm(form, rows, templates, hostHome, stateDir, features) {
   else if (!(f.editing === true
     ? (kind === "permanent" ? isNixAttrName(name) : isReportedName(name))
     : isVmName(name, kind))) {
-    errors.name = kind === "permanent"
+    errors.name = kind === "permanent" && NIX_RESERVED.indexOf(name) !== -1
+      ? name + " is a reserved word in Nix"
+      : kind === "permanent"
       ? "Lower-case letters, digits and -, starting with a letter, at most 32"
       : "Letters, digits, _ and -, starting with a letter, at most 40"
   } else if (f.editing !== true) {
@@ -1209,10 +1271,12 @@ function validateForm(form, rows, templates, hostHome, stateDir, features) {
     if (existing && existing.ownership !== "removed") errors.name = "A " + kind + " VM called " + name + " already exists"
   }
 
-  if (!isTemplate(trim(f.template), templates)) errors.template = "Pick a template from the list"
+  if (!isTemplate(trim(f.template), templates, kind)) errors.template = "Pick a template from the list"
 
   if (kind === "permanent") {
     if (!isMiB(f.memory)) errors.memory = "Whole MiB between " + MEMORY_MIN + " and " + MEMORY_MAX
+    // microvm.nix#171, on the machine type nixarchy uses on x86.
+    else if (parseInt(trim(f.memory), 10) === 2048) warnings.memory = "QEMU can hang at exactly 2048 MiB; use 2047 or 2049"
     else if (parseInt(trim(f.memory), 10) > 8192) warnings.memory = "More than 8 GiB is taken from the host while the VM runs"
     if (!isCores(f.cores)) errors.cores = "Between 1 and " + CORES_MAX
     if (!isPort(f.sshPort)) errors.sshPort = "Empty (no SSH), or a port from 1024 to 65535"
@@ -1233,9 +1297,8 @@ function validateForm(form, rows, templates, hostHome, stateDir, features) {
   if (kind === "permanent" || (features && features.shares && f.editing !== true)) {
     var shares = parseShares(f.shares, hostHome, kind, stateDir)
     if (shares.error) errors.shares = shares.error
-    else if (kind === "permanent" && features && features.shares !== true
-        && shares.shares.some(function(share) { return !share.readOnly }))
-      errors.shares = "this nixarchy has no read-write shares; update nixarchy"
+    else if (kind === "permanent" && features && features.shares !== true && shares.shares.length)
+      errors.shares = "this nixarchy cannot protect shares; update nixarchy"
   }
 
   var ok = true
@@ -1294,7 +1357,7 @@ function machineSnippet(form, rows, templates, hostHome, stateDir, features) {
   for (var i = 0; i < shares.length; i++) {
     var share = shares[i]
     list.push("{ source = " + nixString(share.source) + "; mountPoint = " + nixString(share.mountPoint)
-      + "; tag = " + nixString(tags[i]) + ";" + (share.readOnly ? "" : " readOnly = false;") + " }")
+      + "; tag = " + nixString(tags[i]) + "; readOnly = " + (share.readOnly ? "true" : "false") + "; }")
   }
   parts.push("shares = [ " + (list.length ? list.join(" ") + " " : "") + "];")
   var key = normalizeSshKey(f.sshKey)
@@ -1385,13 +1448,18 @@ var FORM_FIELDS = [
 // What this nixarchy's help text offers beyond the baseline verdict.
 function upstreamFeatures(helpText) {
   var text = String(helpText || "")
-  var run = /^[ \t]*nixarchy vm run[ \t]+(?:--detach|\[--detach\])[ \t]+((?:\[--[^\[\]\s]+\][ \t]+)*)<name>(?:[ \t]{2,}[^\r\n]*)?[ \t]*\r?$/m.exec(text)
+  var run = /^[ \t]*nixarchy vm run[ \t]+(?:--detach|\[--detach\])[ \t]+((?:\[--[^\[\]\s]+(?: [^\[\]\s]+)?\][ \t]+)*)<name>(?:[ \t]{2,}[^\r\n]*)?[ \t]*\r?$/m.exec(text)
   var options = run ? tokens(run[1]) : []
   var features = {
     shares: /--share\b/.test(text),
     secrets: /vm secret import/.test(text),
     forwarding: FORWARDING_LANES.filter(function(lane) { return options.indexOf("[--" + lane + "-agent]") !== -1 })
   }
+  // Wherever the help names them, so an unknown layout cannot lose them: the
+  // nixarchy that has these flags forwards both agents to a nixarchy-clone
+  // unless told not to.
+  var off = FORWARDING_LANES.filter(function(lane) { return new RegExp("--no-" + lane + "-agent\\b").test(text) })
+  if (off.length) features.noForwarding = off
   if (/^[ \t]*nixarchy vm stop-agents(?:[ \t]{2,}[A-Za-z][^\r\n]*)?[ \t]*\r?$/m.test(text))
     features.stopAgents = true
   // nixarchy#2121; the description may follow on the same line or the next.
@@ -1468,11 +1536,12 @@ function keysMatching(keys, query) {
   return out
 }
 
-function templatesMatching(templates, query) {
+function templatesMatching(templates, query, kind) {
   var q = trim(query).toLowerCase()
   var out = []
   for (var i = 0; i < (templates || []).length; i++) {
     var t = templates[i]
+    if (kind === "permanent" && t.profile) continue
     if (!q || (t.name + " " + t.label).toLowerCase().indexOf(q) !== -1) out.push(t)
   }
   return out
@@ -1611,18 +1680,28 @@ function consoleArgv(name) {
   return appId ? tui(appId, ["nixarchy-vm", "console", name]) : null
 }
 
-function runDetachArgv(name) {
-  return isReportedName(name) ? ["nixarchy-vm", "run", "--detach", name] : null
+// Every lane by name: on when picked, off when not and the host has the flag.
+function forwardingFlags(selected, noLanes) {
+  var off = forwardingLanes(noLanes)
+  var out = []
+  FORWARDING_LANES.forEach(function(lane) {
+    if (selected.indexOf(lane) !== -1) out.push("--" + lane + "-agent")
+    else if (off.indexOf(lane) !== -1) out.push("--no-" + lane + "-agent")
+  })
+  return out
 }
 
-function runForwardingArgv(name, selectedLanes, supportedLanes) {
+function runDetachArgv(name, noLanes) {
+  return isReportedName(name) ? ["nixarchy-vm", "run", "--detach"].concat(forwardingFlags([], noLanes), [name]) : null
+}
+
+function runForwardingArgv(name, selectedLanes, supportedLanes, noLanes) {
   if (typeof name !== "string" || trim(name) !== name || !isReportedName(name)) return null
   var selected = forwardingLanes(selectedLanes)
   var supported = forwardingLanes(supportedLanes)
   if (!selected.length || selected.length !== selectedLanes.length ||
       selected.some(function(lane) { return supported.indexOf(lane) === -1 })) return null
-  var flags = selected.map(function(lane) { return "--" + lane + "-agent" })
-  return ["nixarchy-vm", "run", "--detach"].concat(flags, [name])
+  return ["nixarchy-vm", "run", "--detach"].concat(forwardingFlags(selected, noLanes), [name])
 }
 
 function stopVmArgv(name) {
@@ -1763,7 +1842,7 @@ function secretSubmitProblem(name, source, ref) {
 }
 
 function copyArgv(name) {
-  return isReportedName(name) ? ["wl-copy", "--trim-newline", name] : null
+  return isListedName(name) ? ["wl-copy", "--trim-newline", "--", name] : null
 }
 
 // The queued commands for a submitted form: one for a disposable VM, two for
@@ -1774,7 +1853,7 @@ function submitArgvs(form, rows, templates, hostHome, stateDir, state) {
   var s = state || {}
   if (!s.upstreamOk) return null
   if (f.kind === "permanent") {
-    if (permanentBlocked(f, s)) return null
+    if (permanentBlocked(f, s) || editConflict(f, rows)) return null
     var snippet = machineSnippet(f, rows, templates, hostHome, stateDir, s)
     if (!snippet || !s.pkgScript) return null
     if (f.editing === true) {
@@ -1800,14 +1879,19 @@ function action(verb, key, glyph, tooltip, danger, enabled) {
   return { verb: verb, key: key, glyph: glyph, tooltip: tooltip, danger: danger === true, enabled: enabled !== false }
 }
 
+// nixarchy accepts only names that start with a letter, except in rm after --.
+function oldStyleName(row) {
+  return row.kind === "disposable" && !/^[A-Za-z]/.test(row.name)
+}
+
 // The one place a key's applicability is decided. `state` is
-// {mutating, upstreamOk, pkgScript, pendingSync, forwarding}.
+// {mutating, upstreamOk, pkgScript, pendingUnsure, forwarding}.
 // A verb that does not apply to the row is absent; one that only waits
 // for the lock is present and disabled. Console, logs and copy never lock.
 function actionsFor(row, state) {
   if (!row) return []
   var s = state || {}
-  if (!s.upstreamOk) return [action("copy", "y", Glyph.copy, "Copy the name  (y)", false, true)]
+  if (!s.upstreamOk || oldStyleName(row)) return [action("copy", "y", Glyph.copy, "Copy the name  (y)", false, true)]
   var free = !s.mutating
   var out = []
   var running = row.runtime === "running"
@@ -1825,7 +1909,7 @@ function actionsFor(row, state) {
     out.push(action("remove", "x", Glyph.remove, "Delete, with its state  (x)", true, free))
   } else {
     var managed = row.ownership === "managed"
-    if (running && managed && trim(row.sshPort) && trim(row.sshKey) && !row.pending && !s.pendingSync) out.push(action("console", "enter", Glyph.console, "SSH into it  (enter)", false, true))
+    if (running && managed && trim(row.sshPort) && trim(row.sshKey) && !row.pending && !s.pendingUnsure) out.push(action("console", "enter", Glyph.console, "SSH into it  (enter)", false, true))
     if (row.runtime !== "none") {
       if (running) {
         out.push(action("restart", "r", Glyph.restart, "Restart  (r)", false, free))
@@ -1904,6 +1988,7 @@ function hiddenReason(row, state, verb) {
   if (!row) return ""
   if (row.kind === "permanent" && row.ownership === "removed") return "removed, pending apply"
   if (row.kind === "disposable") {
+    if (oldStyleName(row)) return "nixarchy no longer accepts this name; " + (row.runtime === "running" ? "stop it with nixarchy vm stop -- " : "remove it with nixarchy vm rm -- ") + row.name
     if (verb === "edit" && row.runtime === "running") return "stop it first to change the template"
     return ""
   }
@@ -1911,7 +1996,9 @@ function hiddenReason(row, state, verb) {
     if (row.ownership !== "managed") return "console only through SSH, and this VM's line is not managed here"
     if (!trim(row.sshPort) || !trim(row.sshKey)) return "set an SSH port and key to get a console"
     if (row.runtime !== "running") return "start it first"
-    if (row.pending || s.pendingSync) return "apply the queued change first"
+    if (row.pending) return "apply the queued change first"
+    if (s.pendingUnsure) return s.pkgScript ? "waiting for the pending changes to be read"
+      : "SSH needs the nixarchy.pkg plugin, which knows whether the port is applied"
   }
   if (verb === "edit" || verb === "remove") {
     if (row.ownership === "flake") return "declared in your flake; edit it there"
@@ -1921,10 +2008,31 @@ function hiddenReason(row, state, verb) {
   return ""
 }
 
+// The one line under the list, the first that has something to say. A finished
+// job never hides why the row's key is missing.
+function footerLine(state) {
+  var s = state || {}
+  if (!s.upstreamOk) return s.upstreamError || "checking nixarchy…"
+  if (s.presetArmed) return presetLine(s.presets || [])
+  if (s.agentNotice) return s.agentNotice
+  if (s.streaming) return s.streamTitle + " …   o to watch"
+  if (s.streamExit > 0) return s.streamTitle + " failed   o shows the log"
+  if (s.hint && s.rowPending) return s.hint + "   a applies"
+  if (s.streamExit === 0 && !s.hint) return s.streamTitle + " finished   o shows the log"
+  if (s.apply) return "queued for the next rebuild · a applies now (nixarchy-apply, in a terminal)"
+  return s.hint || ""
+}
+
 function pendingName(pendingKey) {
   var key = String(pendingKey || "")
   var colon = key.indexOf(":")
   return colon === -1 ? "" : key.substring(colon + 1)
+}
+
+// Whether a command scheduled for the next tick is still wanted: nothing may
+// have started or been given up on since.
+function continuationDue(scheduled, current, queueLength) {
+  return scheduled === current && queueLength > 0
 }
 
 // The next command is chosen here; QML only carries it out after the process exits.
@@ -2390,12 +2498,33 @@ var MAX_PRESETS = 9
 var PRESET_EXAMINED = 32
 var PRESET_MAX_BYTES = 16384
 
-function presetsArgv(configHome) {
+function presetsDir(configHome) {
   var h = trim(configHome).replace(/\/+$/, "")
-  return h ? ["timeout", "2", "find", "-L", h + "/nixarchy/microvm/presets",
-    "-maxdepth", "1", "-type", "f", "-name", "*.json", "!", "-name", ".*",
+  return h ? h + "/nixarchy/microvm/presets" : ""
+}
+
+// Names first, so a folder full of files cannot use up the time for the bodies.
+function presetNamesArgv(configHome) {
+  var dir = presetsDir(configHome)
+  return dir ? ["timeout", "2", "find", "-L", dir, "-maxdepth", "1", "-type", "f",
+    "-name", "*.json", "!", "-name", ".*", "-printf", "\\036%f"] : null
+}
+
+function parsePresetNames(raw) {
+  return String(raw || "").split("\x1e").filter(function(name) {
+    return /^[^.\/][^\/]*\.json$/.test(name) && !hasControlChars(name)
+  }).sort()
+}
+
+// Null when there is nothing to read.
+function presetsArgv(configHome, names) {
+  var dir = presetsDir(configHome)
+  var files = parsePresetNames((names || []).join("\x1e")).slice(0, PRESET_EXAMINED)
+    .map(function(name) { return dir + "/" + name })
+  return dir && files.length ? ["timeout", "2", "find", "-L"].concat(files, [
+    "-maxdepth", "0", "-type", "f",
     "(", "-size", "+16k", "-printf", "\\036%f\\037\\025", "-o",
-    "-printf", "\\036%f\\037", "-exec", "cat", "{}", ";", ")"] : null
+    "-printf", "\\036%f\\037", "-exec", "cat", "{}", ";", ")"]) : null
 }
 
 function parsePreset(text) {
@@ -2436,7 +2565,8 @@ function parsePreset(text) {
   return rejected.length ? fail("wrong type: " + rejected[0]) : { ok: true, reply: reply, error: "" }
 }
 
-function parsePresets(raw) {
+// total: how many preset files there were, when only some were read.
+function parsePresets(raw, total) {
   var chunks = String(raw).split("\x1e")
   var entries = []
   for (var i = 0; i < chunks.length; i++) {
@@ -2446,7 +2576,7 @@ function parsePresets(raw) {
   entries.sort(function(a, b) { return a.file < b.file ? -1 : a.file > b.file ? 1 : 0 })
   var presets = []
   var errors = []
-  var more = Math.max(0, entries.length - PRESET_EXAMINED)
+  var more = Math.max(0, (total || entries.length) - PRESET_EXAMINED)
   for (var j = 0; j < Math.min(entries.length, PRESET_EXAMINED); j++) {
     var label = sanitize(entries[j].file.replace(/\.json$/, ""), 32) || "(unnamed)"
     var parsed = parsePreset(entries[j].body)
