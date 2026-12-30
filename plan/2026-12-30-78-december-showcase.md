@@ -12,7 +12,8 @@ reviewers:
 files:
   - Model.js
   - tests/model/remote.test.js
-  - docs/capture.sh
+  - docs/capture.sh        # removed
+  - docs/capture-stage.sh
   - docs/img/*
   - docs/index.md
   - docs/usage.md
@@ -41,30 +42,49 @@ key, so every host is refused and `ssh HOST` in a terminal changes nothing.
 
 - **O1.** The message and the guide for an unknown host key lead to a host that
   works, also when the SSH configuration saves no keys.
-- **O2.** Every picture and recording on the showcase shows the current look,
-  and none shows a real host name, file or window of the owner's.
+- **O2.** Every picture and recording in `docs/img` is new, taken in the
+  sandbox, and shows no real host name, file or window of the owner's.
 - **O3.** The showcase, README and guide describe what the three releases added.
-- **O4.** The plugin is released as 1.1.0.
+- **O4.** The plugin is released as 1.1.0, from the merge commit.
 - **O5.** A news post with pictures is on nixarchy's discussions page.
 
 ## Design
 
 **Host keys.** The plugin keeps insisting on a known key. The message becomes
-"Its host key is not saved on this machine; see Host keys in the guide". The
-guide gets a "Host keys" part with two ways: `ssh HOST` once, and, when the
-configuration has `UserKnownHostsFile /dev/null`, `programs.ssh.knownHosts` in
-the NixOS configuration, which ssh reads whatever that line says (tried on both
-hosts). Rejected: accepting a new key by itself (a stranger's machine would be
-trusted unseen); a key file of the plugin's own (a second list to keep right).
+"Its host key is not saved on this machine; see Host keys in the guide". A
+*changed* key keeps its own warning. The guide gets a "Host keys" part:
+
+- Normally: `ssh HOST` once, compare the fingerprint with one read on the
+  machine itself (`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`), accept.
+- When the configuration has `UserKnownHostsFile /dev/null`, that saves
+  nothing. One remedy on NixOS is `programs.ssh.knownHosts.<name>` with
+  `hostNames` (the name after `HostName`, or `[host]:port` for another port) and
+  the public key read on the machine itself, then a rebuild. ssh reads that
+  system-wide file whatever the user's line says. The other is to give that
+  host a real `UserKnownHostsFile` again.
+
+Rejected: accepting a new key by itself (a stranger's machine would be trusted
+unseen); a key file of the plugin's own (a second list to keep right).
 
 **Pictures.** Taken in a `nixarchy-desktop` sandbox VM, not on the owner's
-desktop. It is the stock desktop, an agent may drive it without a dialog, and
-nothing private is in it. Inside it: this branch's build, `demo-*` VMs, and a
-host with an invented name, `workshop`, which is a second sshd in the same
-guest under another user with its own `demo-*` VMs. Nested virtualisation is on
-here. The page's last paragraph says how the pictures were made. If the sandbox
-cannot run the plugin or its VMs, stop and ask: the owner's desktop then needs
-somebody at the keyboard and must not show the real host list.
+desktop: a stock desktop with nothing private in it, which an agent may drive
+without a dialog. Tried on 30 December with p620's installed nixarchy
+(`9063c609`), all of it working:
+
+- this branch's build in both the menu and the bar popup;
+- a VM running inside the sandbox;
+- an invented second host, `workshop`: a second sshd in the same guest, another
+  user, its own `demo-build` (running) and `demo-web`. `h`, `space`, `enter`
+  shows its list;
+- stills with `grim`, and a 20 fps H.264 recording with `wf-recorder` and
+  `libx264` (`wl-screenrec` needs graphics hardware the sandbox lacks).
+
+It is slow under load: a list on `workshop` took about 6 s, so a recording waits
+for each step, and the waiting is cut to a length the caption does not deny.
+
+**AI assist.** It needs a signed-in agent, and no login goes into the sandbox.
+Its two old pictures and its recording leave the page and the repository; the
+text stays. Rejected: keeping media of the old look.
 
 **Version.** 1.1.0: new features, nothing removed.
 
@@ -75,103 +95,110 @@ somebody at the keyboard and must not show the real host list.
 
 | Outcome | Proven by | When |
 |---|---|---|
-| O1 the host key advice works | Node test; the guide's second way tried against a throwaway sshd | pre-merge |
-| O2 current pictures, nothing private | every still and a frame sheet of every recording looked at | pre-merge |
-| O3 the three releases are described | read of the built page; key-table test | pre-merge |
-| O4 released as 1.1.0 | `gh release view v1.1.0` | post-merge |
-| O5 the news post is up with working pictures | the discussion opened in a browser | post-merge |
+| O1 the host key advice works | Node test; one throwaway sshd, `UserKnownHostsFile /dev/null`: refused before, connected after its key is in the system-wide file, refused with the other warning after its key changes | pre-merge |
+| O2 only new pictures, nothing private | table of every file in `docs/img` with its take in Evidence; every still and a frame sheet of every recording looked at | pre-merge |
+| O3 the three releases are described | table in Evidence: each feature of #73, #75 and #77 and its line in the showcase, README and guide; the pages built with Jekyll and read | pre-merge |
+| O4 released as 1.1.0 | `gh release view v1.1.0` is no draft, the tag is the merge commit, the built package's manifest says 1.1.0 | post-merge |
+| O5 the news post is up with working pictures | the discussion opened in a browser, every picture and link followed | post-merge |
 
 ## Steps
 
 1. `Model.js` `remoteProblem`: the new message. `docs/usage.md`: "Host keys"
    under "VMs on another host", and the row in the troubleshooting table;
-   `README.md` "Remote hosts" points there. → verify by `node tests/run.js`
-   (test first, red), and one run with `UserKnownHostsFile /dev/null` and the key
-   in the system-wide file
+   `README.md` "Remote hosts" (its plain "run `ssh HOST`") points there.
+   → verify by `node tests/run.js` (test first, red) and the O1 run
    Deps: none
    Traps: no real host name anywhere.
-2. Pictures, in the sandbox VM `shots` (created and removed by me).
-   - Retake: `popup`, `menu`, `busy`, `delete-confirm`, `form-permanent`,
-     `review`, `assist` where the look changed, and the four recordings.
-   - New: `hosts` (the host list, two on), `remote` ("MicroVMs on workshop"),
-     `duplicate`, and `rec-remote` (`h`, `space`, `enter`, a console there).
-   - `docs/capture.sh` learns to stage `workshop`, only inside the sandbox;
-     `AGENTS.md` "Retaking the captures" says so.
-   - `assist` needs a signed-in agent, which the sandbox has not. It keeps its
-     old pictures; its caption says they show 1.0.
+2. Pictures, in a sandbox VM `shots` that I create and remove.
+   - Stills: `popup`, `menu`, `busy`, `delete-confirm`, `form-permanent`,
+     `review`, `console`; new: `hosts` (one host on), `remote` ("MicroVMs on
+     workshop"), `duplicate`.
+   - Recordings: `rec-start`, `rec-create`, `rec-permanent`; new: `rec-remote`
+     (`h`, `space`, `enter`, a console there).
+   - Removed: `assist.png`, `rec-assist.*`.
+   - A new `docs/capture-stage.sh` stages the sandbox from inside;
+     `docs/capture.sh`, which stages the owner's desktop, goes; `AGENTS.md`
+     "Retaking the captures" is rewritten for the sandbox.
    → verify by looking at each still and frame sheet; `docs/img` under 8 MB
    Deps: 1
-   Traps: touch no other VM; no login or key is copied into the sandbox.
+   Traps: touch no other VM; no login, key or token goes into the sandbox; the
+   permanent VM is written to the sandbox's own `apps.nix` and never applied.
 3. `docs/index.md`: a "Your other machines" part; the buttons, the footer and
-   `d` in "What it does" and the tour; "driven from the keyboard" becomes true
-   for the mouse too; the closing paragraph. `README.md` pictures.
-   → verify by `nix flake check` and reading the page
+   `d` in "What it does" and the tour; how the pictures were made. `README.md`
+   pictures. → verify by `nix flake check` and the O3 table
    Deps: 2
    Traps: never the words of the `pacman` check; alt text on every picture.
-4. `manifest.json`: version 1.1.0. → verify by `nix flake check`
+4. `manifest.json`: version 1.1.0. → verify by
+   `jq -r .version result/manifest.json` after `nix build`
    Deps: 3
    Traps: none.
 
 ## Post-merge
 
-1. Tag and release v1.1.0 with the news text; check that the site shows the
-   new pictures.
-2. Post the text below in nixarchy's discussions, category Announcements, as
-   the owner's account. Then open it and check every picture and link.
+1. Tag the merge commit and release v1.1.0 with the news text; check that the
+   site shows the new pictures.
+2. Post the text below in nixarchy's discussions, category Announcements, from
+   the owner's account. Pictures by their public address,
+   `https://olafkfreund.github.io/nixarchy-microvm/img/<name>.png`; the
+   recording as a picture that links to its MP4 there.
 
 ### The news post
 
 Title: **MicroVMs 1.1: your other machines in the same list, and a panel you can use with the mouse**
 
-> The MicroVMs plugin has its first big update since 1.0. Press
-> `Super+Alt+V`, or click the glyph in the bar.
+> The MicroVMs plugin has its first big update since 1.0. Click the glyph in the
+> bar, or press `Super+Alt+V` if you set that key.
 >
 > ## See the VMs on your other machines
 >
-> Press `h`, turn on a host from your `~/.ssh/config`, and press `enter`. The
-> same list now shows that machine's VMs. `enter` opens a console there, `l`
-> follows a log.
+> Press `h`, turn on a host from your `~/.ssh/config` with `space`, and press
+> `enter`. The same list now shows that machine's VMs. `enter` opens a console
+> there, `l` follows a log.
 >
-> (picture: remote)
+> (picture: remote.png)
 >
-> - Only a host you turned on **and** picked is contacted, and only while the
->   panel is open.
+> - The list contacts only a host you turned on **and** picked, and only while
+>   the panel is open. A console or log is its own terminal and stays open until
+>   you close it.
 > - It uses your own `ssh`, never forwards your agent, and insists on a known
 >   host key.
-> - **Looking only, for now.** You cannot start, stop or change anything on
->   another machine yet. That is next.
+> - **No changes from here yet.** You cannot create, start, stop or delete a VM
+>   on another machine from the panel.
 >
-> (recording: rec-remote)
+> (picture linking to rec-remote.mp4)
 >
 > ## Easier to use
 >
 > - Every step of a form has a button, so the mouse can finish a job.
 > - The line under the list names the keys for the VM you are on.
-> - `d` makes a new VM with the settings of an old one.
-> - `Y` copies the SSH command of a permanent VM.
+> - `d` opens the form filled in with an existing VM's settings.
+> - `Y` copies the SSH command of a running permanent VM made here with a port
+>   and a key.
 > - `z` hides stopped VMs, `n` sorts by name.
-> - Small text is readable on every theme nixarchy ships.
+> - The dimmed text is easier to read on every theme nixarchy ships.
 >
-> (pictures: menu, duplicate)
+> (pictures: menu.png, duplicate.png)
 >
 > ## Fixed
 >
-> - A VM gets only the signing agents you picked for that start.
+> - On a current nixarchy, a VM gets only the signing agents you picked for that
+>   start.
 > - A read-only share is always written as read-only.
 > - An edit is refused if the VM's line changed since you opened the form.
-> - The `l` and `X` keys work; before, they never reached the plugin.
+> - The `l` (log) and `X` (give up on a stuck stop) keys work.
 >
 > ## Before you try it
 >
-> - `ssh HOST` must work without a password prompt, and the other machine needs
->   nixarchy, with `sh` or `bash` as your login shell.
-> - If your SSH configuration has `UserKnownHostsFile /dev/null`, every host is
->   refused until its key is in `programs.ssh.knownHosts`. The guide shows how.
+> - `ssh HOST` must work without asking for a password. The other machine needs
+>   nixarchy, and `sh` or `bash` as your login shell.
+> - If your SSH configuration has `UserKnownHostsFile /dev/null`, ssh saves no
+>   keys and the host is refused. The guide shows two ways out.
 > - Not tried yet: hardware security keys.
 >
-> Update the flake input and rebuild, or run `omarchy plugin update nixarchy.microvm`. The
-> pictures are on [the showcase](https://olafkfreund.github.io/nixarchy-microvm/),
-> everything else is in [the manual](https://olafkfreund.github.io/nixarchy-microvm/usage/).
+> Update the flake input and rebuild, or run
+> `omarchy plugin update nixarchy.microvm`. The pictures are on
+> [the showcase](https://olafkfreund.github.io/nixarchy-microvm/), everything else
+> is in [the manual](https://olafkfreund.github.io/nixarchy-microvm/usage/).
 
 ## Tests
 
@@ -189,3 +216,11 @@ None yet.
 ## Evidence
 
 ## Review triage
+
+- codex r1: 6 findings
+- codex r1 F1 [blocker] no demonstrated capture environment => fixed (plan/2026-12-30-78-december-showcase.md, Design "Pictures": tried end to end; one host on, not two)
+- codex r1 F2 [blocker] O2 contradicted by the kept assist media, console.png missing => fixed (plan/2026-12-30-78-december-showcase.md, step 2)
+- codex r1 F3 host key advice promises more than its check => fixed (plan/2026-12-30-78-december-showcase.md, Design "Host keys" and O1)
+- codex r1 F4 the post mixes list reads with console logins, and promises a next release => fixed (plan/2026-12-30-78-december-showcase.md, news post)
+- codex r1 F5 O3 has no check for all three documents => fixed (plan/2026-12-30-78-december-showcase.md, O3)
+- codex r1 F6 release and post details missing => fixed (plan/2026-12-30-78-december-showcase.md, O4 and Post-merge)
