@@ -16,9 +16,12 @@
 # runs and demo-web is stopped.
 set -euo pipefail
 
-# Only the sandbox user on the sandbox's share. A real desktop has neither.
-if [ "$(id -un)" != dev ] || [ ! -d /mnt/host/plugin ]; then
-  echo "refusing: this is not the sandbox" >&2
+# Before anything changes: a VM, nixarchy-vm's own share, its user, and no SSH
+# files yet. A real desktop, or a sandbox already staged, fails this.
+if ! systemd-detect-virt -q --vm ||
+  [ "$(findmnt -n -o SOURCE,FSTYPE /mnt/host | tr -s ' ')" != "hostdir 9p" ] ||
+  [ "$(id -un)" != dev ] || [ ! -d /mnt/host/plugin ] || [ -e ~/.ssh ]; then
+  echo "refusing: this is not a fresh nixarchy-desktop sandbox" >&2
   exit 1
 fi
 
@@ -77,7 +80,7 @@ start demo-shell
 # What that build downloaded serves the second host too.
 sudo cp -rT ~/.cache /home/ws/.cache
 sudo chown -R ws /home/ws
-ssh -o BatchMode=yes workshop "$(declare -f start)
+ssh -o BatchMode=yes workshop "set -e; $(declare -f start)
   nixarchy-vm create demo-build --template shell
   nixarchy-vm create demo-web --template node
   start demo-build"

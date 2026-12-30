@@ -68,7 +68,7 @@ unseen); a key file of the plugin's own (a second list to keep right).
 
 **Pictures.** Taken in a `nixarchy-desktop` sandbox VM, not on the owner's
 desktop: a stock desktop with nothing private in it, which an agent may drive
-without a dialog. Tried on 30 December with p620's installed nixarchy
+without a dialog. Tried on 30 December with nixarchy
 (`9063c609`), all of it working:
 
 - this branch's build in both the menu and the bar popup;
@@ -192,7 +192,8 @@ Title: **MicroVMs 1.1: your other machines in the same list, and a panel you can
 > - `ssh HOST` must work without asking for a password. The other machine needs
 >   nixarchy, and `sh` or `bash` as your login shell.
 > - If your SSH configuration has `UserKnownHostsFile /dev/null`, ssh saves no
->   keys and the host is refused. The guide shows two ways out.
+>   keys, and a host whose key is not saved elsewhere is refused. The guide shows
+>   two ways out.
 > - Not tried yet: hardware security keys.
 >
 > Update the flake input and rebuild, or run
@@ -217,6 +218,8 @@ Revert the merge. The release can be deleted and the post edited or deleted.
   takes long in the sandbox, a build does not.
 - Step 2: the form's AI field is visible in some pictures, because the sandbox's
   default agent is set to claude. It has no login and was not used.
+- After the diff review: a machine name is gone from Design, and the news post
+  says more exactly which hosts are refused. No decision changed.
 
 ## Evidence
 
@@ -224,23 +227,40 @@ Revert the merge. The release can be deleted and the post edited or deleted.
 - 1 red: `node tests/run.js` → 1 failed: remoteProblem still said "run ssh box in a terminal"
 - O1: `node o1.js` (the plugin's own connect against a throwaway sshd, `UserKnownHostsFile /dev/null`) → no key: refused; after `ssh box`: still refused; key in the system-wide file: connected; another key there: "Its host key has changed"
 - 2: `ls docs/img` → 10 stills and 4 recordings (MP4 and WebM), 2.2 MB; all taken on 2026-12-30 in the sandbox VM `shots`, since removed; every still and a frame sheet of every recording looked at
-- 2: `shellcheck docs/capture-stage.sh` → clean
+- 2: `shellcheck docs/capture-stage.sh` → clean; the final script staged a fresh sandbox to the end, and refuses on a real desktop
 - 3: `jekyll build -s docs` → built; every picture and video address resolves, `#host-keys` exists; the page rendered in Chromium and read
 - 3: `nix flake check` → all checks passed
 - 4: `jq -r .version result/manifest.json` → 1.1.0
-- O2: `ls docs/img` → as in 2; only `demo-*`, `workshop` and `attic` appear
-- O3: `the table below` → every feature has its place in all three; `Y` is in the README and guide only
+- O2: `the take table below` → every file has its take; only `demo-*`, `workshop` and `attic` appear
+- O3: `the table below` → every feature has its place in all three
 
 | Feature | Showcase | README | Guide |
 |---|---|---|---|
-| #73 only the picked signing agents | `docs/index.md:131` | `README.md:182` | `docs/usage.md:371` |
-| #73 shares read-only unless `:rw` | `docs/index.md:99` | `README.md:51` | `docs/usage.md:464` |
+| #73 only the picked signing agents | `docs/index.md:132` | `README.md:182` | `docs/usage.md:373` |
+| #73 shares read-only unless `:rw` | `docs/index.md:102` | `README.md:51` | `docs/usage.md:466` |
 | #75 a button for every step | `docs/index.md:68` | `README.md:89` | `docs/usage.md:113` |
 | #75 key line for the row | `docs/index.md:69` | `README.md:90` | `docs/usage.md:113` |
-| #75 duplicate | `docs/index.md:130` | `README.md:113` | `docs/usage.md:274` |
+| #75 duplicate | `docs/index.md:135` | `README.md:113` | `docs/usage.md:274` |
 | #75 `z` and `n` | `docs/index.md:70` | `README.md:125` | `docs/usage.md:286` |
-| #77 other hosts | `docs/index.md:155` | `README.md:200` | `docs/usage.md:303` |
-| #78 host keys | `docs/index.md:182` | `README.md:211` | `docs/usage.md:330` |
+| #75 `Y` | `docs/index.md:71` | `README.md:115` | `docs/usage.md:291` |
+| #77 other hosts | `docs/index.md:160` | `README.md:200` | `docs/usage.md:303` |
+| #78 host keys | `docs/index.md:188` | `README.md:211` | `docs/usage.md:330` |
+
+Every take is a full-screen capture (1280x800) in the sandbox VM `shots` on
+2026-12-30, times in UTC, cropped afterwards. Each recording gave one MP4 and one
+WebM.
+
+| File in `docs/img` | Take |
+|---|---|
+| `delete-confirm.png`, `hosts.png`, `remote.png`, `popup.png` | 21:02: `x` on demo-python; `h`, `space`; `enter` on workshop; the bar popup |
+| `form-permanent.png`, `review.png` | 21:06: `c`, Kind flipped, demo-server; `enter` |
+| `menu.png`, `duplicate.png` | 21:08: the menu; `d` on demo-python |
+| `console.png` | 21:11: `enter` on demo-shell |
+| `busy.png` | 21:12: `s` on demo-shell while demo-python stops |
+| `rec-remote.mp4`, `rec-remote.webm` | 21:13: `h` to a console on workshop; waits cut |
+| `rec-start.mp4`, `rec-start.webm` | 21:13: `s` on demo-shell in the popup |
+| `rec-permanent.mp4`, `rec-permanent.webm` | 21:14: demo-server, form to pending apply |
+| `rec-create.mp4`, `rec-create.webm` | 21:15: demo-new from the node template; end cut |
 
 ## Review triage
 
@@ -251,3 +271,12 @@ Revert the merge. The release can be deleted and the post edited or deleted.
 - codex r1 F4 the post mixes list reads with console logins, and promises a next release => fixed (plan/2026-12-30-78-december-showcase.md, news post)
 - codex r1 F5 O3 has no check for all three documents => fixed (plan/2026-12-30-78-december-showcase.md, O3)
 - codex r1 F6 release and post details missing => fixed (plan/2026-12-30-78-december-showcase.md, O4 and Post-merge)
+- codex-diff r1: 8 findings
+- codex-diff r1 F1 [blocker] the staging script's guard can admit a real desktop => fixed (docs/capture-stage.sh)
+- codex-diff r1 F2 the guide forgets GlobalKnownHostsFile => fixed (docs/usage.md)
+- codex-diff r1 F3 the guide forgets HostKeyAlias => fixed (docs/usage.md)
+- codex-diff r1 F4 two table rows and `Y` had no real showcase text => fixed (docs/index.md)
+- codex-diff r1 F5 a machine name in the plan => fixed (plan/2026-12-30-78-december-showcase.md)
+- codex-diff r1 F6 a failed command on the second host went unnoticed => fixed (docs/capture-stage.sh)
+- codex-diff r1 F7 turning a host on does not show it => fixed (docs/index.md)
+- codex-diff r1 F8 no per-file table of takes => fixed (plan/2026-12-30-78-december-showcase.md)

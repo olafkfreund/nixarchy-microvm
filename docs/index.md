@@ -68,7 +68,8 @@ template and its state: *stopped*, *not built yet*, *pending apply*, or
 **Mouse or keys.** Every step has a button: a new VM, each step of the form, the
 review, the log. The line under the list names the keys for the highlighted VM, so
 you can pick them up as you go. <kbd>z</kbd> hides stopped VMs and <kbd>n</kbd>
-sorts by name.
+sorts by name. <kbd>Shift</kbd>+<kbd>Y</kbd> copies the SSH command of a running
+permanent VM that has a port and a key.
 
 **One change at a time.** While a VM starts, stops, or is created or deleted,
 every other change is refused, from the popup and the menu alike. Deleting
@@ -97,7 +98,8 @@ keeps running.
 **A form for either kind.** Flip the kind with <kbd>space</kbd>. A disposable
 VM is a name, a template, and a **Start it now** switch (on by default). A
 permanent one adds autostart, memory and cores, with an **SSH and shares**
-switch for the SSH port, an SSH key picked from `~/.ssh`, and shares. A mistake
+switch for the SSH port, an SSH key picked from `~/.ssh`, and shares, which are
+read-only unless you add `:rw`. A mistake
 is flagged under the field before anything is written.
 
 <figure class="shot">
@@ -127,6 +129,9 @@ is flagged under the field before anything is written.
   <figcaption>The whole path: <kbd>space</kbd> flips the kind, the fields are filled in, <kbd>enter</kbd> shows the review, and <kbd>enter</kbd> again writes the line. The VM is <em>pending apply</em> until you run <kbd>a</kbd>.</figcaption>
 </figure>
 
+**Your signing agents stay yours.** A disposable VM gets your SSH or GPG agent
+only when you pick it with <kbd>f</kbd>, and only for that start.
+
 **Another one like it.** <kbd>d</kbd> opens the form with an existing VM's
 settings filled in. Its disk, secrets and signing agents are not copied.
 
@@ -154,8 +159,9 @@ until you are done.
 
 ### Your other machines
 
-Press <kbd>h</kbd>, turn on a host from your `~/.ssh/config`, and the same list
-shows that machine's VMs. Open a console there, follow a log, copy a name.
+Press <kbd>h</kbd>, turn on a host from your `~/.ssh/config` with
+<kbd>space</kbd>, and press <kbd>enter</kbd>: the same list shows that machine's
+VMs. Open a console there, follow a log, copy a name.
 **Looking only:** nothing on another machine can be created, started, stopped or
 deleted from here.
 

@@ -341,11 +341,13 @@ can pose as it. Usually one login in a terminal is enough:
 If the plugin still says the key is not saved, look in your SSH configuration
 for `UserKnownHostsFile /dev/null`. With that line, ssh throws every key away
 and step 2 never helps. Either take the line out for this host, or save the key
-for the whole system. ssh reads that list whatever your own configuration says:
+for the whole system, in `/etc/ssh/ssh_known_hosts`. ssh reads that list too,
+unless your configuration sets `GlobalKnownHostsFile` to something else:
 
 ```nix
 programs.ssh.knownHosts.HOST = {
-  # the HostName from your SSH configuration; "[name]:2222" for another port
+  # the HostName from your SSH configuration; "[name]:2222" for another port;
+  # if the host has a HostKeyAlias there, that alias instead
   hostNames = [ "host.example.org" ];
   # /etc/ssh/ssh_host_ed25519_key.pub, copied from the host itself
   publicKey = "ssh-ed25519 AAAA...";
