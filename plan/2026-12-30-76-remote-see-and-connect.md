@@ -294,9 +294,11 @@ None yet.
 
 ## Evidence
 
-
 - 1 red: `node tests/run.js` → 254 passed, 5 failed (the new tests, before the code)
 - 1: `node tests/run.js` → 259 passed, 0 failed
+- 2 red: `node tests/run.js` → 259 passed, 7 failed (the new tests, before the code)
+- 2: `node tests/run.js` → 266 passed, 0 failed
+- 2: the built commands run by the real ssh against a throwaway sshd on 127.0.0.1, through a `ProxyJump`, with `Host localhost` remapped → connect 202 ms, units and apps about 25 ms, one login on the host, a read after the close fails without logging in
 
 ## Review triage
 

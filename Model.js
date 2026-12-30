@@ -1977,10 +1977,13 @@ function unitArgv(verb, name) {
 
 // A disposable VM is the user unit nixarchy-vm-<name>; a permanent one is microvm@<name>.
 function logsArgv(name, kind) {
-  if (!isReportedName(name)) return null
-  return tui("org.omarchy.microvm-logs", kind === "disposable"
+  return isReportedName(name) ? tui("org.omarchy.microvm-logs", journalArgv(name, kind)) : null
+}
+
+function journalArgv(name, kind) {
+  return kind === "disposable"
     ? ["journalctl", "--user", "-u", "nixarchy-vm-" + name + ".service", "-n", "200", "-f"]
-    : ["journalctl", "-u", "microvm@" + name, "-n", "200", "-f"])
+    : ["journalctl", "-u", "microvm@" + name, "-n", "200", "-f"]
 }
 
 // The key picked in the form may not be one ssh offers by default, so the
@@ -2013,6 +2016,128 @@ function sshCommandText(port, sshKey, keys, home) {
   return (sshCommand(port, sshKey, keys, home) || []).map(function(part) {
     return /^[A-Za-z0-9@%+=:,.\/_-]+$/.test(part) ? part : "'" + part.replace(/'/g, "'\\''") + "'"
   }).join(" ")
+}
+
+// -------------------------------------------------------- remote commands
+//
+// The one exception to "argv arrays only": ssh hands a single string to the
+// shell on the other side. So the commands are this fixed table, every argument
+// is quoted, and one that cannot be is refused, never repaired. remoteArgv is
+// the only function that builds an ssh command to a host.
+
+var REMOTE_READS = {
+  help: helpArgv(),
+  list: listArgv(),
+  units: unitsArgv(),
+  apps: ["cat", ".config/nixarchy/apps.nix"],
+  pending: [".config/omarchy/plugins/nixarchy.pkg/bin/nixarchy-pkg", "pending"]
+}
+
+// ssh keeps the first value it is given, so these win over the user's file.
+// SessionType, ForkAfterAuthentication and LogLevel there would lose the answer
+// or the reason of a failure.
+var SSH_FIXED = ["StrictHostKeyChecking=yes", "ForwardAgent=no", "ForwardX11=no", "ClearAllForwardings=yes", "RemoteCommand=none",
+  "PermitLocalCommand=no", "SessionType=default", "ForkAfterAuthentication=no", "Tunnel=no", "LogLevel=INFO",
+  "ConnectTimeout=5", "ServerAliveInterval=5", "ServerAliveCountMax=2"]
+var SSH_ALONE = ["ControlMaster=no", "ControlPath=none", "BatchMode=no"]
+
+function sshOptions(list) {
+  var out = []
+  list.forEach(function(o) { out.push("-o", o) })
+  return out
+}
+
+function remoteLine(argv) {
+  if (!argv || !argv.length) return null
+  var out = []
+  for (var i = 0; i < argv.length; i++) {
+    if (typeof argv[i] !== "string" || !/^[\x20-\x7e]*$/.test(argv[i]) || /['\\]/.test(argv[i])) return null
+    out.push("'" + argv[i] + "'")
+  }
+  return out.join(" ")
+}
+
+// A name of its own for each pick, not ssh's %C: that differs between the login
+// and the reads when the host is reached through a ProxyJump. "" when unusable:
+// ssh expands % and adds a suffix, and a socket path ends at 107 bytes.
+function remoteSocket(runtimeDir, instance, gen) {
+  var dir = String(runtimeDir || "").replace(/\/+$/, "")
+  var path = dir + "/nmv-" + instance + "-" + gen
+  return dir && /^\/[A-Za-z0-9._\/-]+$/.test(path) && path.length <= 80 ? path : ""
+}
+
+// mode.kind: connect logs in and opens the shared connection; read may only use
+// it (ProxyCommand=false: without the socket it fails instead of logging in);
+// close ends it; terminal is a login of its own.
+function remoteArgv(host, command, mode) {
+  var m = mode || {}
+  if (!isHostName(host)) return null
+  var line = m.kind === "close" ? "" : remoteLine(command)
+  if (line === null) return null
+  var tail = ["--", host].concat(line ? [line] : [])
+  if (m.kind === "terminal") return ["ssh", "-t"].concat(sshOptions(SSH_FIXED.concat(SSH_ALONE)), tail)
+  if (!m.socket) return null
+  var shared = SSH_FIXED.concat(["BatchMode=yes", "RequestTTY=no", "ControlPath=" + m.socket])
+  if (m.kind === "connect") return ["timeout", "30", "ssh"].concat(sshOptions(shared.concat(["ControlMaster=auto", "ControlPersist=15"])), tail)
+  if (m.kind === "read") return ["timeout", "15", "ssh"].concat(sshOptions(shared.concat(["ControlMaster=no", "ProxyCommand=false"])), tail)
+  if (m.kind === "close") return ["timeout", "2", "ssh"].concat(sshOptions(shared), ["-O", "exit"], tail)
+  return null
+}
+
+function remoteConnectArgv(host, socket) { return remoteArgv(host, REMOTE_READS.help, { kind: "connect", socket: socket }) }
+function remoteCloseArgv(host, socket) { return remoteArgv(host, null, { kind: "close", socket: socket }) }
+
+function remoteReadArgv(host, socket, read) {
+  return Object.prototype.hasOwnProperty.call(REMOTE_READS, read) ? remoteArgv(host, REMOTE_READS[read], { kind: "read", socket: socket }) : null
+}
+
+function remoteTui(appId, name, host, argv) {
+  return argv ? ["omarchy-launch-tui", "--app-id=" + appId, "--title=" + name + " on " + host].concat(argv) : null
+}
+
+function remoteLogsArgv(row, host) {
+  if (!row || !isReportedName(row.name)) return null
+  return remoteTui("org.omarchy.microvm-logs", row.name, host, remoteArgv(host, journalArgv(row.name, row.kind), { kind: "terminal" }))
+}
+
+// A permanent VM's ssh runs here and only passes through the host, so the
+// private key stays on this machine. The hop is read by a shell as well: fixed
+// text, a checked port and a checked host, and no % tokens, which a
+// `Host localhost` in the user's file could change.
+function remoteSshCommand(row, host, keys, home) {
+  var own = sshCommand(row.sshPort, row.sshKey, keys, home)
+  if (!own || !isHostName(host)) return null
+  var hop = remoteLine(["ssh"].concat(sshOptions(SSH_FIXED.concat(SSH_ALONE)), ["-W", "localhost:" + trim(row.sshPort), "--", host]))
+  // The VM's key is new to this machine the first time, and only the user can
+  // say it is right. A VM name has no dot, so NAME.HOST is never ambiguous.
+  var options = SSH_FIXED.slice(1).concat(SSH_ALONE, ["StrictHostKeyChecking=ask", "HostKeyAlias=microvm-" + row.name + "." + host, "ProxyCommand=" + hop])
+  return ["ssh", "-t"].concat(sshOptions(options), own.slice(1, -1), ["--", own[own.length - 1]])
+}
+
+function remoteConsoleTarget(row, state, host, keys, home) {
+  if (!row || !isHostName(host) || !actionFor(row, state, "console")) return null
+  var appId = consoleAppId(row.kind, row.name)
+  if (!appId) return null
+  appId += "." + host
+  var argv = remoteTui(appId, row.name, host, row.kind === "disposable"
+    ? remoteArgv(host, ["nixarchy-vm", "console", row.name], { kind: "terminal" })
+    : remoteSshCommand(row, host, keys, home))
+  return argv ? { kind: row.kind, name: row.name, appId: appId, launchArgv: argv } : null
+}
+
+// Why a host cannot be shown, from ssh's exit code and its own words.
+function remoteProblem(code, stderr, host) {
+  var text = String(stderr || "")
+  var lines = text.split("\n").map(function(l) { return trim(sanitize(stripAnsi(l), 200)) }).filter(function(l) { return l !== "" })
+  var why
+  if (code === 124) why = "It did not answer in time"
+  else if (code === 127) why = "nixarchy is not installed there, or not on PATH"
+  else if (/REMOTE HOST IDENTIFICATION HAS CHANGED/.test(text)) why = "Its host key has changed; find out why before you connect"
+  else if (/host key is known for|Host key verification failed/.test(text)) why = "Its host key is not known here; run ssh " + host + " in a terminal to check its key"
+  else if (/Permission denied/.test(text)) why = "It refused the login; try ssh " + host + " in a terminal"
+  else if (/Could not resolve hostname|Connection refused|No route to host|Network is unreachable|timed out/.test(text)) why = "Cannot reach it; is it on, and is its address right?"
+  else why = lines.length ? lines[lines.length - 1] : "The connection failed (exit " + code + ")"
+  return why + " · u tries again"
 }
 
 function optSetArgv(pkg, name, snippet) {
