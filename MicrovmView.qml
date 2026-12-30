@@ -31,6 +31,7 @@ FocusScope {
   //     -> bodyHeight -> body.height -> each body child
   readonly property int chromeHeight: headerBlock.implicitHeight
     + footerBlock.implicitHeight + Style.spacing.panelGap * 2
+  readonly property int hiddenCount: MicrovmState.allRows.length - MicrovmState.rows.length
   // One object for the empty text and the digit keys, so they cannot disagree.
   readonly property var emptyInputs: ({
     everLoaded: MicrovmState.everLoaded,
@@ -39,6 +40,7 @@ FocusScope {
     upstreamError: MicrovmState.upstreamError,
     filtered: MicrovmState.rows.length > 0,
     showStopped: MicrovmState.showStopped,
+    hidden: root.hiddenCount,
     presets: MicrovmState.presets.length
   })
   readonly property int bodyNatural: root.mode === "form" ? createForm.implicitHeight
@@ -267,6 +269,14 @@ FocusScope {
     createForm.startEdit(row)
   }
 
+  // d on a row: the create form with that VM's settings.
+  function openDuplicate(row) {
+    setMode("form")
+    MicrovmState.lastError = ""
+    MicrovmState.resetAgent(root.surface)
+    createForm.startDuplicate(row)
+  }
+
   // A permanent form, valid: show the exact line and the commands first.
   property var reviewForm: null
   readonly property string reviewSnippet: reviewForm ? (Model.machineSnippet(reviewForm, MicrovmState.allRows, MicrovmState.templates, MicrovmState.home, MicrovmState.vmStateDir, root.features) || "") : ""
@@ -343,6 +353,8 @@ FocusScope {
     if (verb === "console") { if (MicrovmState.console_(row)) root.closeRequested(); return }
     if (verb === "logs") { if (MicrovmState.logs(row)) root.closeRequested(); return }
     if (verb === "copy") { MicrovmState.copyName(row.name); return }
+    if (verb === "copySsh") { MicrovmState.copySsh(row); return }
+    if (verb === "duplicate") { if (Model.actionFor(row, root.features, "duplicate")) openDuplicate(row); return }
     if (verb === "remove") { askRemove(row); return }
     if (verb === "edit") { if (Model.actionFor(row, root.features, "edit")) openEdit(row); return }
     if (verb === "secrets") { openSecrets(row); return }
@@ -584,6 +596,8 @@ FocusScope {
     if (key === "/") { filterField.forceActiveFocus(); return }
     if (key === "u") { MicrovmState.refresh(); MicrovmState.readPresets(); return }
     if (key === "v") { root.view = root.view === "overview" ? "list" : "overview"; return }
+    if (key === "z") { MicrovmState.stoppedChoice = !MicrovmState.showStopped; return }
+    if (key === "n") { MicrovmState.sortByName = !MicrovmState.sortByName; return }
     if (key === "a") { if (root.listActions.apply) apply(); return }
     if (key === "o") { openLog(); return }
     var pick = Model.presetIndex(key, MicrovmState.presets.length)
@@ -610,7 +624,18 @@ FocusScope {
       return
     }
     // Row keys: only what actionsFor lists for the row under the cursor.
-    if ("esrlmxytf".indexOf(key) !== -1 && key.length === 1) keyAtCursor(key === "e" ? "enter" : key)
+    if ("esrlmxyYtfd".indexOf(key) !== -1 && key.length === 1) keyAtCursor(key === "e" ? "enter" : key)
+  }
+
+  readonly property var footerKeys: Model.listLegend(root.listActions, {
+    presetArmed: root.presetArmed, presets: MicrovmState.presets, log: MicrovmState.log.length > 0,
+    overview: root.view === "overview", showStopped: MicrovmState.showStopped, byName: MicrovmState.sortByName })
+
+  // A footer button does what its key does.
+  function footerKey(key) {
+    if (key !== "esc") handleTextKey(key)
+    else if (root.presetArmed) root.presetArmed = false
+    else root.closeRequested()
   }
 
   // The hint under the list: why the obvious key is not there for this row.
@@ -650,9 +675,21 @@ FocusScope {
       if (confirmDialog.handleKey(event)) event.accepted = true
     }
 
+    // The shell's catcher reads l as "right" and X as "delete" and hands on
+    // neither, so the list takes those two first.
+    Item {
+      id: earlyKeys
+      Keys.onPressed: function(event) {
+        if (keyCatcher.blocked || (event.text !== "l" && event.text !== "X")) return
+        root.handleTextKey(event.text)
+        event.accepted = true
+      }
+    }
+
     PanelKeyCatcher {
       id: keyCatcher
       anchors.fill: parent
+      Keys.forwardTo: [earlyKeys]
       blocked: filterField.activeFocus || root.confirmOpen || root.mode !== "list"
 
       onActiveFocusChanged: if (activeFocus && root.mode !== "list") Qt.callLater(root.focusForMode)
@@ -710,6 +747,16 @@ FocusScope {
 
           trailingControl: Row {
             spacing: Style.spacing.sm
+
+            PanelActionButton {
+              // Only in the list: it would replace a form being filled in.
+              visible: root.mode === "list" && root.listActions.create
+              iconText: Model.Glyph.plus
+              tooltipText: "New VM  (c)"
+              foreground: root.foreground
+              fontFamily: root.fontFamily
+              onClicked: root.handleTextKey("c")
+            }
 
             PanelActionButton {
               iconText: Model.Glyph.keyboard
@@ -1318,6 +1365,41 @@ FocusScope {
           }
         }
 
+        Text {
+          width: parent.width
+          visible: root.mode === "list" && MicrovmState.staleKeys.length > 0
+          text: Model.Glyph.alert + "  " + Model.staleText(MicrovmState.staleKeys)
+          textFormat: Text.PlainText
+          color: root.foreground
+          font.family: root.fontFamily
+          font.pixelSize: root.fontSize.caption
+          wrapMode: Text.WordWrap
+        }
+
+        // The highlighted VM's keys. Its height follows the width alone, so the
+        // list stays still while the highlight moves.
+        Text {
+          id: rowKeys
+          readonly property int lines: width >= legendMetrics.width * 1.05 ? 1 : 2
+          width: parent.width
+          height: lines * Math.ceil(root.fontSize.caption * 1.5)
+          visible: root.mode === "list" && root.rows.length > 0 && root.listActions.create
+          text: Model.rowLegend(root.cursorRow, root.features, { active: root.cursorActive, presetArmed: root.presetArmed })
+          textFormat: Text.PlainText
+          color: root.dim
+          font.family: root.fontFamily
+          font.pixelSize: root.fontSize.caption
+          wrapMode: Text.WordWrap
+          maximumLineCount: lines
+          elide: Text.ElideRight
+
+          TextMetrics {
+            id: legendMetrics
+            font: rowKeys.font
+            text: Model.WIDEST_ROW_LEGEND
+          }
+        }
+
         // The stream, a queued apply, or why a key is
         // missing for the row under the cursor. One line, the first that
         // has something to say.
@@ -1326,7 +1408,7 @@ FocusScope {
           visible: text !== "" && MicrovmState.lastError === "" && root.mode === "list"
           text: Model.footerLine({
             upstreamOk: root.features.upstreamOk, upstreamError: MicrovmState.upstreamError,
-            presetArmed: root.presetArmed, presets: MicrovmState.presets, agentNotice: root.agentNotice,
+            presetArmed: root.presetArmed, agentNotice: root.agentNotice,
             streaming: MicrovmState.streaming, streamTitle: MicrovmState.streamTitle, streamExit: MicrovmState.streamExit,
             hint: root.hintText, rowPending: !!root.cursorRow && root.cursorRow.pending, apply: root.listActions.apply })
           textFormat: Text.PlainText
@@ -1347,7 +1429,7 @@ FocusScope {
             anchors.right: keysText.left
             anchors.rightMargin: Style.spacing.md
             elide: Text.ElideRight
-            text: Model.footerText(MicrovmState.allRows)
+            text: Model.footerText(MicrovmState.allRows, root.hiddenCount)
             textFormat: Text.PlainText
             color: root.dim
             font.family: root.fontFamily
@@ -1373,22 +1455,44 @@ FocusScope {
             id: keysText
             anchors.right: abandonButton.visible ? abandonButton.left : parent.right
             anchors.rightMargin: abandonButton.visible ? Style.spacing.sm : 0
-            // Give way before countsText, which already elides. With assist and
-            // apply both on, the legend was wide enough in a narrow card to
-            // squeeze the counts to zero width, so they vanished rather than
-            // truncating.
+            // Give way before countsText, which already elides.
             width: Math.min(implicitWidth, parent.width / 2)
             elide: Text.ElideRight
             text: MicrovmState.mutating && !MicrovmState.streaming
               ? Model.workingText({ verb: MicrovmState.pendingVerb,
                                     key: Model.pendingName(MicrovmState.pendingKey),
                                     escapable: MicrovmState.escapable && !MicrovmState.streaming })
-              : root.mode !== "list" ? ""   // the form, review and log name their own keys
-              : "? keys   c create" + (root.listActions.assist ? "   i describe" : "") + (root.listActions.apply ? "   a apply" : "") + "   esc close"
+              : ""
             textFormat: Text.PlainText
             color: root.dim
             font.family: root.fontFamily
             font.pixelSize: root.fontSize.caption
+          }
+        }
+
+        // The general keys, as buttons. The form, review and log have their own.
+        Flow {
+          width: parent.width
+          visible: root.mode === "list"
+          spacing: Style.spacing.xs
+
+          Repeater {
+            // A count: every poll makes a new list, and rebuilding the buttons
+            // under the pointer would lose a click.
+            model: root.footerKeys.length
+
+            delegate: Button {
+              required property int index
+              readonly property var entry: root.footerKeys[index] || ({ key: "", label: "" })
+              width: Math.min(implicitWidth, parent ? parent.width : implicitWidth)
+              text: entry.key + " " + entry.label
+              foreground: root.dim
+              fontFamily: root.fontFamily
+              fontSize: root.fontSize.caption
+              horizontalPadding: Style.spacing.sm
+              verticalPadding: Style.spacing.xxs
+              onClicked: root.footerKey(entry.key)
+            }
           }
         }
       }

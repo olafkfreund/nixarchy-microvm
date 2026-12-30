@@ -261,14 +261,23 @@ reads everything this one leaves behind.
 
 ## Deviations
 
-None yet.
+- Step 5: the shell's key catcher takes `l` as "right" and `X` as "delete", so
+  neither documented key reached the plugin. The footer names `l`, so the view
+  now takes both first (`earlyKeys`). `x`, Delete and the arrows are unchanged.
+- Steps 3 and 5: `listLegend` returns `{key, label}` without `act`. A footer
+  button presses its key, so the two cannot differ.
+- Step 5: while `p` waits, the line above the counts asks "Start from which
+  preset?", since the buttons now name the presets.
 
 ## Evidence
 
 - 1: `node tests/run.js` → 238 passed, 2 failed before the change (O3, O4); 240 passed, 0 failed after
 - 2: `node tests/run.js` → 240 passed, 4 failed before the change (O5, O6); 244 passed, 0 failed after. Four older action lists gained `duplicate` and `copySsh` only
 - 3: `node tests/run.js` → 244 passed, 5 failed before the change (O2, O7, O8, O9); 249 passed, 0 failed after
-- 4: `git grep -c 'Qt.darker\|opacity: 0.65\|? 0.7 :\|? 0.45 :' -- '*.qml'` → no match; `nix flake check` → all checks passed; `qmllint` → no syntax errors
+- 4: `git grep -c 'Qt.darker\|opacity: 0.65\|? 0.7 :\|? 0.45 :' -- '*.qml'` → no match; `nix flake check` → all checks passed
+- 4: `qmllint` on the 8 QML files → no syntax errors. Run after the commit, on the same files: the first run had a wrong tool path and checked nothing
+- 5: `node tests/run.js` → 249 passed, 0 failed; `nix flake check` → all checks passed; `qmllint` on the 8 QML files → no syntax errors
+- 5: `qmltestrunner` with the shell's own PanelKeyCatcher → before: `l` gives "move 1,0", `X` gives "delete"; with the forward: both reach the list, `x` still deletes, → still moves, and a blocked catcher passes neither
 
 ## Review triage
 

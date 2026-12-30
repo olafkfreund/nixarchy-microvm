@@ -137,6 +137,7 @@ test("O2: the legend names what the highlighted VM's keys do, and only then", ()
   eq(legend("off", ALL, { active: false }), "")
   eq(legend("off", ALL, { active: true, presetArmed: true }), "")
   eq(Model.rowLegend(null, ALL, { active: true }), "")
+  for (const row of EVERY) ok(Model.rowLegend(row, ALL, { active: true }).length <= Model.WIDEST_ROW_LEGEND.length, row.name)
 })
 
 test("O2: the general keys, and the presets while one is awaited", () => {
@@ -148,7 +149,7 @@ test("O2: the general keys, and the presets while one is awaited", () => {
     ["c create", "v list", "z show all", "n running first", "? keys", "esc close"])
   eq(acts({}, { showStopped: true }), ["v overview", "z running only", "n sort by name", "? keys", "esc close"])
   const armed = Model.listLegend(every, { presetArmed: true, presets: [{ label: "py" }, { label: "web" }] })
-  eq(armed, [{ key: "1", label: "py", act: "preset" }, { key: "2", label: "web", act: "preset" }, { key: "esc", label: "cancel", act: "cancelPreset" }])
+  eq(armed, [{ key: "1", label: "py" }, { key: "2", label: "web" }, { key: "esc", label: "cancel" }])
 })
 
 test("O7: what may be out of date is said in words", () => {

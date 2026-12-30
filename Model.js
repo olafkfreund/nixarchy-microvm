@@ -2080,6 +2080,10 @@ var ROW_LEGEND = [
   ["logs", "log"], ["remove", "delete"], ["copySsh", "copy ssh"], ["copy", "copy name"]
 ]
 
+// The footer keeps room for this one, so the list stays still while the
+// highlight moves. A test holds it to be the longest.
+var WIDEST_ROW_LEGEND = "enter console   s stop   r restart   m edit   d duplicate   l log   x delete   Y copy ssh   y copy name"
+
 function rowLegend(row, state, view) {
   if (!row || !view || !view.active || view.presetArmed) return ""
   var out = []
@@ -2090,28 +2094,29 @@ function rowLegend(row, state, view) {
   return out.join("   ")
 }
 
-// The footer's buttons: [{key, label, act}]. While p awaits a digit they are
-// the presets, so the mouse can pick one. actions is listActions' answer.
+// The footer's buttons: [{key, label}]. A click does what the key does. While p
+// awaits a digit they are the presets, so the mouse can pick one. actions is
+// listActions' answer.
 function listLegend(actions, view) {
   var a = actions || {}
   var v = view || {}
   var out = []
-  function add(key, label, act) { out.push({ key: key, label: label, act: act }) }
+  function add(key, label) { out.push({ key: key, label: label }) }
   if (v.presetArmed) {
-    for (var i = 0; i < (v.presets || []).length; i++) add(String(i + 1), v.presets[i].label, "preset")
-    add("esc", "cancel", "cancelPreset")
+    for (var i = 0; i < (v.presets || []).length; i++) add(String(i + 1), v.presets[i].label)
+    add("esc", "cancel")
     return out
   }
-  if (a.create) add("c", "create", "create")
-  if (a.assist) add("i", "describe", "describe")
-  if (a.presetPick) add("p", "preset", "armPreset")
-  if (a.apply) add("a", "apply", "apply")
-  if (v.log) add("o", "log", "log")
-  add("v", v.overview ? "list" : "overview", "view")
-  add("z", v.showStopped ? "running only" : "show all", "stopped")
-  add("n", v.byName ? "running first" : "sort by name", "sort")
-  add("?", "keys", "help")
-  add("esc", "close", "close")
+  if (a.create) add("c", "create")
+  if (a.assist) add("i", "describe")
+  if (a.presetPick) add("p", "preset")
+  if (a.apply) add("a", "apply")
+  if (v.log) add("o", "log")
+  add("v", v.overview ? "list" : "overview")
+  add("z", v.showStopped ? "running only" : "show all")
+  add("n", v.byName ? "running first" : "sort by name")
+  add("?", "keys")
+  add("esc", "close")
   return out
 }
 
@@ -2163,7 +2168,7 @@ function hiddenReason(row, state, verb) {
 function footerLine(state) {
   var s = state || {}
   if (!s.upstreamOk) return s.upstreamError || "checking nixarchy…"
-  if (s.presetArmed) return presetLine(s.presets || [])
+  if (s.presetArmed) return "Start from which preset?"   // the buttons below name them
   if (s.agentNotice) return s.agentNotice
   if (s.streaming) return s.streamTitle + " …   o to watch"
   if (s.streamExit > 0) return s.streamTitle + " failed   o shows the log"

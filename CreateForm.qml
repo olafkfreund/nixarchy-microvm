@@ -86,7 +86,9 @@ FocusScope {
   readonly property var templateChoices: Model.templatesMatching(templates, form.template, form.kind).slice(0, 6)
   readonly property string hiddenError: Model.hiddenFieldError(root.fields, root.check.errors)
   readonly property var keyChoices: Model.keysMatching(sshKeys, form.sshKey).slice(0, 6)
-  readonly property string title: form.editing ? "Edit " + form.name : "New VM"
+  // The VM a duplicate was started from, for the heading.
+  property string likeName: ""
+  readonly property string title: form.editing ? "Edit " + form.name : "New VM" + (likeName ? ", like " + likeName : "")
 
   // The fixed parts, and then whatever the fields need. formColumn is no longer
   // read for a natural height: it is anchors.fill, so reading it would be
@@ -102,6 +104,7 @@ FocusScope {
     var suggestion = kind === "disposable" && field !== "describe" ? Model.suggestName(f.template, MicrovmState.allRows) : ""
     f.name = suggestion || f.name
     root.setForm(f)
+    root.likeName = ""
     root.suggested = suggestion
     root.reasoning = ""
     root.presets = Array.prototype.slice.call(MicrovmState.presets)
@@ -112,8 +115,17 @@ FocusScope {
     root.fieldIndex = Model.fieldIndexOf(root.fields, field)
   }
 
-  function startEdit(row) {
-    root.setForm(Model.formFromRow(row))
+  function startEdit(row) { root.startFrom(Model.formFromRow(row), "") }
+
+  // d: a new VM with the row's settings, cursor on the name.
+  function startDuplicate(row) {
+    root.startFrom(Model.duplicateForm(row, root.rows), row.name)
+    root.fieldIndex = Model.fieldIndexOf(root.fields, "name")
+  }
+
+  function startFrom(form, likeName) {
+    root.setForm(form)
+    root.likeName = likeName
     root.reasoning = ""
     root.presets = []
     root.presetErrors = []

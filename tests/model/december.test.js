@@ -156,7 +156,7 @@ test("B10: something queued is what keeps the bar reading", () => {
 test("B15: the footer line shows a failure, then the row's hint, then the finish", () => {
   const f = o => Model.footerLine(Object.assign({ upstreamOk: true, streamExit: -1, streamTitle: "run a", hint: "" }, o))
   eq(f({ upstreamOk: false, upstreamError: "" }), "checking nixarchy…")
-  eq(f({ presets: [{ label: "x" }], presetArmed: true }), "1 x")
+  eq(f({ presetArmed: true }), "Start from which preset?")
   eq(f({ streaming: true, hint: "h" }), "run a …   o to watch")
   eq(f({ streamExit: 1, hint: "h" }), "run a failed   o shows the log")
   eq(f({ streamExit: 0, hint: "h" }), "h")

@@ -42,11 +42,12 @@ Item {
   readonly property int count: rowModel.count
 
   // Fixed from the font sizes: name, template, status, uptime/memory and
-  // configured lines, then the CPU slot. One cell height serves the grid and
+  // configured lines, the buttons, then the CPU slot. One cell height serves the grid and
   // Model.cardsNaturalHeight, so nothing scrolls inside the body.
   readonly property int lineHeight: Math.ceil(fontSize.caption * 1.5)
   readonly property int cpuSlotHeight: Style.space(28)
-  readonly property int cardHeight: Math.ceil(fontSize.body * 1.6) + 5 * lineHeight + cpuSlotHeight + 2 * Style.spacing.xl
+  readonly property int actionsHeight: Style.space(22) + Style.spacing.md
+  readonly property int cardHeight: Math.ceil(fontSize.body * 1.6) + 5 * lineHeight + actionsHeight + cpuSlotHeight + 2 * Style.spacing.xl
   readonly property int cellHeight: cardHeight + Style.spacing.md
   readonly property int columns: Model.cardColumns(width, Style.space(large ? 360 : 260))
 
@@ -224,10 +225,10 @@ Item {
       id: cardActions
       row: card.row
       actions: card.actions
-      anchors.right: parent.right
-      anchors.rightMargin: Style.spacing.md
-      anchors.top: parent.top
-      anchors.topMargin: Style.spacing.md
+      anchors.left: parent.left
+      anchors.leftMargin: Style.spacing.xl
+      anchors.bottom: cpuSlot.top
+      anchors.bottomMargin: Style.spacing.md
     }
 
     Column {
@@ -237,7 +238,7 @@ Item {
       anchors.margins: Style.spacing.xl
 
       Row {
-        width: parent.width - cardActions.width - Style.spacing.md
+        width: parent.width
         height: Math.ceil(root.fontSize.body * 1.6)
         spacing: Style.spacing.md
 
@@ -277,7 +278,7 @@ Item {
       Text {
         width: parent.width
         height: root.lineHeight
-        text: Model.join([card.row.ownerText, card.row.template, Model.ownershipText(card.row)])
+        text: Model.join([card.row.ownerText, card.row.template, Model.ownershipText(card.row), Model.portText(card.row)])
         textFormat: Text.PlainText
         color: root.dim
         font.family: root.fontFamily
@@ -493,7 +494,7 @@ Item {
 
         Text {
           width: parent.width
-          text: Model.join([rowSurface.row.ownerText, rowSurface.row.template, Model.ownershipText(rowSurface.row)])
+          text: Model.join([rowSurface.row.ownerText, rowSurface.row.template, Model.ownershipText(rowSurface.row), Model.portText(rowSurface.row)])
           textFormat: Text.PlainText
           visible: text !== ""
           color: root.dim
