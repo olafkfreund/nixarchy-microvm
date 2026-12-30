@@ -83,7 +83,7 @@ FocusScope {
   readonly property var check: Model.validateForm(form, rows, templates, hostHome, MicrovmState.vmStateDir, features)
   // A new permanent VM on a services.nix without the microvm row (#6).
   readonly property string blocked: Model.permanentBlocked(form, features)
-  readonly property var templateChoices: Model.templatesMatching(templates, form.template).slice(0, 6)
+  readonly property var templateChoices: Model.templatesMatching(templates, form.template, form.kind).slice(0, 6)
   readonly property string hiddenError: Model.hiddenFieldError(root.fields, root.check.errors)
   readonly property var keyChoices: Model.keysMatching(sshKeys, form.sshKey).slice(0, 6)
   readonly property string title: form.editing ? "Edit " + form.name : "New VM"
@@ -155,7 +155,7 @@ FocusScope {
     if (key === "kind" && value === "permanent") root.suggested = ""
     // Follow only a complete, known template: a cleared or half-typed one keeps
     // the current name and its ownership, and redraws nothing.
-    if (key === "template" && root.suggested !== "" && Model.isTemplate(value, root.templates)) {
+    if (key === "template" && root.suggested !== "" && Model.isTemplate(value, root.templates, next.kind)) {
       var followed = Model.followSuggestion(next, root.suggested, MicrovmState.allRows)
       if (followed !== "" && followed !== next.name) {
         next.name = followed

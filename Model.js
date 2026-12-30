@@ -200,6 +200,14 @@ function isTemplateName(value) {
   return /^[a-z][a-z0-9-]{0,31}$/.test(String(value === undefined || value === null ? "" : value))
 }
 
+// A host profile (programs.nixarchy.services.microvm.profiles) has upstream's
+// wider grammar. It is a template for disposable VMs only.
+function isProfileName(value) {
+  return /^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(String(value === undefined || value === null ? "" : value))
+}
+
+var NIX_RESERVED = ["if", "then", "else", "assert", "with", "let", "in", "inherit", "rec"]
+
 // A name that may stand as an unquoted Nix attribute: the floor for every
 // writer that touches apps.nix. Laxer than isVmName, the rule for what this
 // plugin will *create*; stricter than isReportedName, what the CLI and systemd
@@ -207,7 +215,7 @@ function isTemplateName(value) {
 // a Nix syntax error, while `{ a_b = 1; }` is fine, so an underscore is in and
 // anywhere. `'` is legal in Nix and left out on purpose.
 function isNixAttrName(value) {
-  return /^[A-Za-z_][A-Za-z0-9_-]{0,63}$/.test(String(value === undefined || value === null ? "" : value))
+  return NIX_RESERVED.indexOf(String(value)) === -1 && /^[A-Za-z_][A-Za-z0-9_-]{0,63}$/.test(String(value === undefined || value === null ? "" : value))
 }
 
 var OPT_PREFIX = "programs.nixarchy.services.microvm.machines."
@@ -301,7 +309,7 @@ function parseVmList(raw) {
     if (!isReportedName(item.name)) continue
     out.push({
       name: String(item.name),
-      template: isTemplateName(item.template) ? String(item.template) : "?",
+      template: isProfileName(item.template) ? String(item.template) : "?",
       running: item.running === true,
       dir: sanitize(item.dir, 4096),
       shares: parseShareList(item.shares),
@@ -321,8 +329,10 @@ function parseTemplates(raw) {
   var list = parseJsonArray(raw)
   for (var i = 0; i < list.length; i++) {
     var item = list[i] || {}
-    if (!isTemplateName(item.name)) continue
-    out.push({ name: String(item.name), label: sanitize(item.label, 40) || String(item.name), note: sanitize(item.note, 400) })
+    // The note is the only mark upstream puts on a host profile.
+    var profile = item.note === "Host profile"
+    if (!(profile ? isProfileName(item.name) : isTemplateName(item.name))) continue
+    out.push({ name: String(item.name), label: sanitize(item.label, 40) || String(item.name), note: sanitize(item.note, 400), profile: profile })
   }
   return out
 }
@@ -939,7 +949,7 @@ function settingsFor(barConfig, id, defaults) {
 function isVmName(value, kind) {
   var text = String(value === undefined || value === null ? "" : value)
   return kind === "permanent"
-    ? /^[a-z][a-z0-9-]{0,31}$/.test(text)
+    ? NIX_RESERVED.indexOf(text) === -1 && /^[a-z][a-z0-9-]{0,31}$/.test(text)
     : /^[a-zA-Z][a-zA-Z0-9_-]{0,39}$/.test(text)
 }
 
@@ -960,8 +970,9 @@ function followSuggestion(form, prevSuggestion, rows) {
   return form.name === prevSuggestion ? suggestName(form.template, rows) : form.name
 }
 
-function isTemplate(value, templates) {
-  return isTemplateName(value) && templateNames(templates).indexOf(String(value)) !== -1
+// The catalogue holds only names that passed their own grammar.
+function isTemplate(value, templates, kind) {
+  return (templates || []).some(function(t) { return t.name === String(value) && !(kind === "permanent" && t.profile) })
 }
 
 function isInteger(value, min, max) {
@@ -1080,6 +1091,9 @@ function refusedShare(source, hostHome, stateDir) {
 }
 
 var BUILTIN_TAGS = ["ro-store", "hostdir"]
+// What a new line avoids: nixarchy's module also keeps work0 to work3. The
+// parser reads by the shorter list, so an older line stays editable.
+var RESERVED_TAGS = BUILTIN_TAGS.concat(["work0", "work1", "work2", "work3"])
 
 function tokens(value) {
   var text = trim(value)
@@ -1099,7 +1113,7 @@ function parseShares(value, hostHome, kind, stateDir) {
     if (parts[0] !== "~" && !isHostPath(parts[0])) return { error: "Host paths are absolute or ~/…, using " + PATH_CHARS + ", with no . or .. segments" }
     var guest = normalizeGuestPath(parts[1])
     if (!guest) return { error: "Guest paths are absolute, with no . or .. segments" }
-    if (kind === "disposable" && guest.indexOf("+") !== -1) return { error: "Disposable guest paths cannot contain +" }
+    if (guest.indexOf("+") !== -1) return { error: "Guest paths cannot contain +" }
     if (isReservedGuest(guest)) return { error: guest + " is already used inside the guest" }
     if (Object.prototype.hasOwnProperty.call(guests, guest)) return { error: "Two shares mount at " + guest }
     guests[guest] = true
@@ -1115,13 +1129,13 @@ function parseShares(value, hostHome, kind, stateDir) {
 // One virtiofs tag per share: the mount point's basename, suffixed when two
 // shares would collide, and never one guest.nix already uses.
 function shareTags(shares) {
-  var used = BUILTIN_TAGS.slice()
+  var used = RESERVED_TAGS.slice()
   var out = []
   for (var i = 0; i < (shares || []).length; i++) {
     // Only what the parser's tag class accepts, and short enough that the
     // collision suffix below cannot push it past the 64 that class allows.
     var base = (shares[i].mountPoint.replace(/\/+$/, "").split("/").pop() || "share")
-      .replace(/[^A-Za-z0-9_.-]/g, "-").slice(0, 58) || "share"
+      .replace(/[^A-Za-z0-9_-]/g, "-").slice(0, 58) || "share"
     var tag = base
     for (var n = 2; used.indexOf(tag) !== -1; n++) tag = base + "-" + n
     used.push(tag)
@@ -1133,7 +1147,7 @@ function shareTags(shares) {
 // A public key as ssh-keygen writes it: type, base64, and a comment we drop.
 // Only the first two words are kept, so the line inside "…" in Nix can hold
 // nothing but this character set.
-var SSH_KEY = /^(ssh-ed25519|ecdsa-sha2-nistp(256|384|521)|ssh-rsa|sk-ssh-ed25519@openssh\.com) ([A-Za-z0-9+\/]+={0,3})(\s|$)/
+var SSH_KEY = /^(ssh-ed25519|ecdsa-sha2-nistp(256|384|521)|ssh-rsa|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com) ([A-Za-z0-9+\/]+={0,3})(\s|$)/
 
 function normalizeSshKey(value) {
   var m = String(value || "").replace(/^\s+/, "").match(SSH_KEY)
@@ -1222,7 +1236,9 @@ function validateForm(form, rows, templates, hostHome, stateDir, features) {
   else if (!(f.editing === true
     ? (kind === "permanent" ? isNixAttrName(name) : isReportedName(name))
     : isVmName(name, kind))) {
-    errors.name = kind === "permanent"
+    errors.name = kind === "permanent" && NIX_RESERVED.indexOf(name) !== -1
+      ? name + " is a reserved word in Nix"
+      : kind === "permanent"
       ? "Lower-case letters, digits and -, starting with a letter, at most 32"
       : "Letters, digits, _ and -, starting with a letter, at most 40"
   } else if (f.editing !== true) {
@@ -1231,10 +1247,12 @@ function validateForm(form, rows, templates, hostHome, stateDir, features) {
     if (existing && existing.ownership !== "removed") errors.name = "A " + kind + " VM called " + name + " already exists"
   }
 
-  if (!isTemplate(trim(f.template), templates)) errors.template = "Pick a template from the list"
+  if (!isTemplate(trim(f.template), templates, kind)) errors.template = "Pick a template from the list"
 
   if (kind === "permanent") {
     if (!isMiB(f.memory)) errors.memory = "Whole MiB between " + MEMORY_MIN + " and " + MEMORY_MAX
+    // microvm.nix#171, on the machine type nixarchy uses on x86.
+    else if (parseInt(trim(f.memory), 10) === 2048) warnings.memory = "QEMU can hang at exactly 2048 MiB; use 2047 or 2049"
     else if (parseInt(trim(f.memory), 10) > 8192) warnings.memory = "More than 8 GiB is taken from the host while the VM runs"
     if (!isCores(f.cores)) errors.cores = "Between 1 and " + CORES_MAX
     if (!isPort(f.sshPort)) errors.sshPort = "Empty (no SSH), or a port from 1024 to 65535"
@@ -1494,11 +1512,12 @@ function keysMatching(keys, query) {
   return out
 }
 
-function templatesMatching(templates, query) {
+function templatesMatching(templates, query, kind) {
   var q = trim(query).toLowerCase()
   var out = []
   for (var i = 0; i < (templates || []).length; i++) {
     var t = templates[i]
+    if (kind === "permanent" && t.profile) continue
     if (!q || (t.name + " " + t.label).toLowerCase().indexOf(q) !== -1) out.push(t)
   }
   return out

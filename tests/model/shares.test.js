@@ -35,13 +35,13 @@ test("host shares refuse protected ancestors and descendants at component bounda
   }
 })
 
-test("only new writes refuse guest overlaps, and only disposable guests refuse plus", () => {
+test("only new writes refuse guest overlaps and a plus in the guest path", () => {
   for (const guest of ["/", "/mnt", "/mnt/host/x", "/mnt/.work", "/mnt/.share", "/nix", "/proc", "/sys", "/dev", "/run", "/etc/x"]) {
     ok(parse("/srv/ok:" + guest).error, guest)
     ok(parse("/srv/ok:" + guest, "permanent").error, guest)
   }
   ok(parse("/srv/ok:/work+").error)
-  ok(parse("/srv/ok:/work+", "permanent").shares)
+  ok(parse("/srv/ok:/work+", "permanent").error)
   ok(parse("/srv/ok:/etc-extra").shares)
   const legacy = SNIPPET.replace("/home/user/src", "/srv").replace("/mnt/src", "/etc/data")
   eq(Model.parseMachineSnippet(legacy).shares, "/srv:/etc/data")

@@ -263,8 +263,9 @@ None yet.
 
 - 1 red: `node tests/run.js` → 221 passed, 5 failed (B1 to B5 in tests/model/december.test.js)
 - 1: `node tests/run.js` → 226 passed, 0 failed
-- 2 red: `git grep -c 'noForwarding\|pendingUnsure\|covered' 7770ba6 -- '*.qml'` → no match, so the QML still started VMs without the off flags
+- 2 red: `git grep -c noForwarding 7770ba6 -- '*.qml'` → no match, so the QML still started VMs without the off flags
 - 2: `nix flake check` → all checks passed; `node tests/run.js` → 226 passed; `qmllint` finds no syntax errors in any QML file (behaviour in step 8)
+- 3: `node tests/run.js` → 226 passed, 5 failed before the change; 231 passed, 0 failed after. `nix flake check` → all checks passed
 
 ## Review triage
 

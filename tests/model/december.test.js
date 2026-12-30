@@ -91,3 +91,55 @@ test("B5: the help sheet holds the keyboard in every mode, below only a question
     eq(Model.focusTarget({ mode, helpOpen: true, confirmOpen: true }), "confirm")
   }
 })
+
+const CATALOG = Model.parseTemplates(JSON.stringify([
+  { name: "shell", label: "Shell", note: "A bare shell." },
+  { name: "lab", label: "lab", note: "Host profile" },
+  { name: "CI_box", label: "CI_box", note: "Host profile" },
+  { name: "Bad_Builtin", label: "x", note: "Not a profile" },
+  { name: "9x", label: "9x", note: "Host profile" }
+]))
+const check = (f, kind) => Model.validateForm(Object.assign(Model.emptyForm(kind || "permanent"), { name: "p9" }, f), [], CATALOG, HOME, STATE, GOOD)
+
+test("B6: share tags and guest paths are ones nixarchy's module accepts", () => {
+  const tags = list => Model.shareTags(list.map(p => ({ source: "/h", mountPoint: p })))
+  eq(tags(["/mnt/build.out", "/mnt/work0", "/mnt/work3", "/mnt/work4"]), ["build-out", "work0-2", "work3-2", "work4"])
+  for (const t of tags(["/mnt/a.b.c", "/", "/mnt/" + "x".repeat(80)])) ok(/^[A-Za-z0-9_-]{1,64}$/.test(t), t)
+  for (const kind of ["permanent", "disposable"]) ok(/cannot contain \+/.test(check({ shares: "/srv:/mnt/c++" }, kind).errors.shares), kind)
+  // The host side may hold one, and a line an earlier version wrote still reads.
+  eq(check({ shares: "/srv/c++:/mnt/cpp" }).errors, {})
+  for (const tag of ["work0", "build.out"])
+    eq(Model.parseMachineSnippet('{ template = "shell"; autostart = true; memory = 1024; cores = 1; sshPort = null; shares = [ { source = "/srv"; mountPoint = "/mnt/c++"; tag = "' + tag + '"; } ]; }').shares, "/srv:/mnt/c++")
+})
+
+test("B7: host profiles are for disposable VMs only, under their own name rule", () => {
+  eq(CATALOG.map(t => [t.name, t.profile]), [["shell", false], ["lab", true], ["CI_box", true]])
+  eq(check({ template: "CI_box" }, "disposable").errors, {})
+  eq(Model.createVmArgv("a", "CI_box", CATALOG, "", HOME, STATE), ["nixarchy-vm", "create", "a", "--template", "CI_box"])
+  eq(Model.setTemplateArgv("a", "CI_box", CATALOG), ["nixarchy-vm", "set-template", "a", "CI_box"])
+  for (const template of ["lab", "CI_box"]) ok(check({ template }).errors.template, template)
+  eq(Model.templatesMatching(CATALOG, "", "permanent").map(t => t.name), ["shell"])
+  eq(Model.templatesMatching(CATALOG, "", "disposable").length, 3)
+  eq(Model.parseVmList('[{"name":"a","template":"CI_box","running":false}]')[0].template, "CI_box")
+  eq(Model.parseVmList('[{"name":"a","template":"$(id)","running":false}]')[0].template, "?")
+})
+
+test("B8: a Nix reserved word is not a permanent name", () => {
+  for (const name of ["if", "then", "else", "assert", "with", "let", "in", "inherit", "rec"]) {
+    ok(/reserved/.test(check({ name }).errors.name), name)
+    eq(Model.isNixAttrName(name), false)
+    eq(check({ name }, "disposable").errors.name, undefined)
+  }
+  for (const name of ["iff", "or", "true", "input"]) eq(check({ name }).errors.name, undefined, name)
+})
+
+test("B9: exactly 2048 MiB warns and is allowed", () => {
+  ok(/2048/.test(check({ memory: "2048" }).warnings.memory))
+  eq(check({ memory: "2048" }).ok, true)
+  for (const memory of ["2047", "2049"]) eq(check({ memory }).warnings.memory, undefined)
+})
+
+test("a FIDO ECDSA key is a key", () => {
+  const key = "sk-ecdsa-sha2-nistp256@openssh.com AAAAInNr"
+  eq(Model.normalizeSshKey(key + " me@here"), key)
+})
