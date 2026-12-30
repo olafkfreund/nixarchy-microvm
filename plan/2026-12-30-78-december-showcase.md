@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 78
 tiers:
   1: "standard — one message in Model.js with a Node test, and its row in the guide"
