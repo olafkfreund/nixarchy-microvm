@@ -211,13 +211,36 @@ Revert the merge. The release can be deleted and the post edited or deleted.
 
 ## Deviations
 
-None yet.
+- Step 2: `docs/_config.yml` changes too: it named `capture.sh`, and the sidebar
+  gets "Your other machines".
+- Step 2: `busy` shows a refused start during a stop, not during a build. A stop
+  takes long in the sandbox, a build does not.
+- Step 2: the form's AI field is visible in some pictures, because the sandbox's
+  default agent is set to claude. It has no login and was not used.
 
 ## Evidence
 
 - 1: `node tests/run.js` → 276 passed
 - 1 red: `node tests/run.js` → 1 failed: remoteProblem still said "run ssh box in a terminal"
 - O1: `node o1.js` (the plugin's own connect against a throwaway sshd, `UserKnownHostsFile /dev/null`) → no key: refused; after `ssh box`: still refused; key in the system-wide file: connected; another key there: "Its host key has changed"
+- 2: `ls docs/img` → 10 stills and 4 recordings (MP4 and WebM), 2.2 MB; all taken on 2026-12-30 in the sandbox VM `shots`, since removed; every still and a frame sheet of every recording looked at
+- 2: `shellcheck docs/capture-stage.sh` → clean
+- 3: `jekyll build -s docs` → built; every picture and video address resolves, `#host-keys` exists; the page rendered in Chromium and read
+- 3: `nix flake check` → all checks passed
+- 4: `jq -r .version result/manifest.json` → 1.1.0
+- O2: `ls docs/img` → as in 2; only `demo-*`, `workshop` and `attic` appear
+- O3: `the table below` → every feature has its place in all three; `Y` is in the README and guide only
+
+| Feature | Showcase | README | Guide |
+|---|---|---|---|
+| #73 only the picked signing agents | `docs/index.md:131` | `README.md:182` | `docs/usage.md:371` |
+| #73 shares read-only unless `:rw` | `docs/index.md:99` | `README.md:51` | `docs/usage.md:464` |
+| #75 a button for every step | `docs/index.md:68` | `README.md:89` | `docs/usage.md:113` |
+| #75 key line for the row | `docs/index.md:69` | `README.md:90` | `docs/usage.md:113` |
+| #75 duplicate | `docs/index.md:130` | `README.md:113` | `docs/usage.md:274` |
+| #75 `z` and `n` | `docs/index.md:70` | `README.md:125` | `docs/usage.md:286` |
+| #77 other hosts | `docs/index.md:155` | `README.md:200` | `docs/usage.md:303` |
+| #78 host keys | `docs/index.md:182` | `README.md:211` | `docs/usage.md:330` |
 
 ## Review triage
 
