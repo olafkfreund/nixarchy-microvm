@@ -215,6 +215,10 @@ None yet.
 
 ## Evidence
 
+- 1: `node tests/run.js` → 276 passed
+- 1 red: `node tests/run.js` → 1 failed: remoteProblem still said "run ssh box in a terminal"
+- O1: `node o1.js` (the plugin's own connect against a throwaway sshd, `UserKnownHostsFile /dev/null`) → no key: refused; after `ssh box`: still refused; key in the system-wide file: connected; another key there: "Its host key has changed"
+
 ## Review triage
 
 - codex r1: 6 findings

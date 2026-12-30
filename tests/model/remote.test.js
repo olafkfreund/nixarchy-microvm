@@ -212,7 +212,7 @@ test("remoteProblem names the cause in ssh's recorded words", () => {
     [255, "Connection timed out during banner exchange\r\nConnection to UNKNOWN port 65535 timed out\r\n", /cannot reach/i],
     [124, "", /did not answer/i],
     [255, "u@127.0.0.1: Permission denied (publickey).\r\n", /refused the login.*ssh box/i],
-    [255, "No ED25519 host key is known for [127.0.0.1]:42201 and you have requested strict checking.\r\nHost key verification failed.\r\n", /ssh box.*check its key/i],
+    [255, "No ED25519 host key is known for [127.0.0.1]:42201 and you have requested strict checking.\r\nHost key verification failed.\r\n", /not saved on this machine; see Host keys in the guide/],
     [255, "@@@@\n@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @\n@@@@\nHost key verification failed.\r\n", /key has changed/i],
     [127, "bash: line 1: nixarchy-vm: command not found\n", /nixarchy.*not installed/i],
     [255, "Banner text\nsome new \u001b[31mfailure\u0007\n\n", /^some new failure/]]

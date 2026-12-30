@@ -208,7 +208,8 @@ starts on this machine, and the bar icon counts this machine's VMs only.
   names. Every key that would change something says so and does nothing.
 - It uses your own `ssh` and its configuration, and never asks for anything:
   the login must work without a password prompt, and the host key must already
-  be known. Run `ssh HOST` once in a terminal to see to both.
+  be saved. [Host keys](docs/usage.md#host-keys) in the guide shows how, also
+  when your SSH configuration throws keys away.
 - Your SSH agent and ports are never forwarded to the host, whatever your
   configuration says.
 - The host needs nixarchy, and `sh` or `bash` as your login shell there.

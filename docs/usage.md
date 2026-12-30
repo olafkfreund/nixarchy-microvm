@@ -327,6 +327,36 @@ The hosts you turned on are in `~/.config/nixarchy/microvm/hosts`, one per
 line. If you add anything else to that file, a comment for example, it is still
 read but no longer rewritten from here.
 
+#### Host keys
+
+The plugin connects only to a host whose key is already saved, so that nobody
+can pose as it. Usually one login in a terminal is enough:
+
+1. On the host itself, run
+   `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`. It prints the key's
+   fingerprint.
+2. On this machine, run `ssh HOST`, compare the fingerprint it shows, and
+   answer `yes`.
+
+If the plugin still says the key is not saved, look in your SSH configuration
+for `UserKnownHostsFile /dev/null`. With that line, ssh throws every key away
+and step 2 never helps. Either take the line out for this host, or save the key
+for the whole system. ssh reads that list whatever your own configuration says:
+
+```nix
+programs.ssh.knownHosts.HOST = {
+  # the HostName from your SSH configuration; "[name]:2222" for another port
+  hostNames = [ "host.example.org" ];
+  # /etc/ssh/ssh_host_ed25519_key.pub, copied from the host itself
+  publicKey = "ssh-ed25519 AAAA...";
+};
+```
+
+Rebuild, then press `u` in the plugin.
+
+*Its host key has changed* is a different message. Find out why first: the host
+was reinstalled, or it is not the machine you think.
+
 ### Secrets
 
 1. Select a disposable VM and press `t`.
@@ -521,7 +551,7 @@ list to read them again, and open the form again.
 
 | Message | What to do |
 | --- | --- |
-| Its host key is not known here | Run `ssh HOST` in a terminal and check the key it shows |
+| Its host key is not saved on this machine | See [Host keys](#host-keys) |
 | Its host key has changed | Find out why first: a reinstalled host, or not the machine you think |
 | It refused the login | Run `ssh HOST` in a terminal; a key that needs a passphrase must be in your agent |
 | Cannot reach it | Is it on, and is its address right? |
