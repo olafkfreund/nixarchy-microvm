@@ -211,3 +211,10 @@ test("presets are read by name first, and only plain names are read", () => {
   ok(argv.filter(a => /\.json$/.test(a)).every(a => a[0] === "/"))
   eq(Model.parsePresets("\x1ea.json\x1f{}", 40).more, 8)
 })
+
+test("B13: a queued command runs only for the operation that queued it", () => {
+  eq(Model.continuationDue(4, 4, 1), true)
+  eq(Model.continuationDue(4, 5, 0), false)   // abandoned: the queue is empty
+  eq(Model.continuationDue(4, 6, 1), false)   // abandoned, then a new two-step operation
+  eq(Model.continuationDue(4, 4, 0), false)
+})

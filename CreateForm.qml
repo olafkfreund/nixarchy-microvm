@@ -518,7 +518,7 @@ FocusScope {
                 }
                 onActiveFocusChanged: {
                   if (!activeFocus) return
-                  if (root.fieldIndex !== fieldItem.index) root.fieldIndex = fieldItem.index
+                  if (root.fieldIndex !== fieldItem.index) root.moveFieldTo(fieldItem.index)
                   // The first typed key replaces the suggestion.
                   if (fieldItem.modelData.key === "name" && root.suggested !== "" && text === root.suggested) selectAll()
                 }

@@ -2028,6 +2028,12 @@ function pendingName(pendingKey) {
   return colon === -1 ? "" : key.substring(colon + 1)
 }
 
+// Whether a command scheduled for the next tick is still wanted: nothing may
+// have started or been given up on since.
+function continuationDue(scheduled, current, queueLength) {
+  return scheduled === current && queueLength > 0
+}
+
 // The next command is chosen here; QML only carries it out after the process exits.
 function continueAfter(next, event) {
   if (!event || (event.type !== "exit" && event.type !== "tick")) return { do: "fail", message: "invalid continuation event", next: null }

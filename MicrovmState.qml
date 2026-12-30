@@ -149,6 +149,8 @@ Singleton {
   property var sshKeys: []
 
   readonly property var helpFeatures: Model.upstreamFeatures(root.helpText)
+  // The console's gate: a port nobody can call applied is not offered.
+  readonly property bool pendingUnsure: Model.pendingUnsure({ pkgScript: root.pkgScript, pending: root.pending, stale: root.pendingStale, sync: root.pendingSync })
   readonly property var featureState: ({
     mutating: root.mutating,
     upstreamOk: root.upstreamReady && root.upstreamError === "",
@@ -158,8 +160,7 @@ Singleton {
     aiAssist: root.aiAssist,
     schemaLoaded: root.schemaText !== "",
     serviceQueued: root.pending.service === true,
-    // The console's gate: a port nobody can call applied is not offered.
-    pendingUnsure: Model.pendingUnsure({ pkgScript: root.pkgScript, pending: root.pending, stale: root.pendingStale, sync: root.pendingSync }),
+    pendingUnsure: root.pendingUnsure,
     shares: root.helpFeatures.shares,
     secrets: root.helpFeatures.secrets,
     forwarding: root.forwardingHelpOk ? root.helpFeatures.forwarding : [],
@@ -190,14 +191,14 @@ Singleton {
   property var vms: []
   property var units: []
   property var machines: []
-  property var pending: ({ ok: false, machines: {}, service: false })
+  property var pending: Model.emptyPending()
   property bool pendingSync: false
   property int appsGen: 0
   property int pendingGen: 0
   property string appsText: ""
 
   readonly property var allRows: Model.rowsFor(
-    Model.disposableRows(root.vms).concat(Model.permanentRows(root.units, root.machines, root.pending)), root.home)
+    Model.disposableRows(root.vms).concat(Model.permanentRows(root.units, root.machines, root.pending, root.pendingUnsure)), root.home)
   readonly property var rows: root.showStopped ? root.allRows : root.allRows.filter(function(r) { return r.runtime === "running" })
   readonly property var counts: Model.counts(root.allRows)
 
@@ -238,6 +239,9 @@ Singleton {
   property var queue: []
   property var next: null
   property bool abandoning: false
+  // Goes up when an operation starts or is given up on, so a callback left over
+  // from an older one knows it is not wanted.
+  property int opSeq: 0
   readonly property bool mutating: actionProcess.running || streamProcess.running || queue.length > 0 || next !== null
 
   // --------------------------------------------------------------- stream
@@ -278,16 +282,19 @@ Singleton {
   }
 
   function readPresets() {
-    if (presetsProcess.running) return
-    var argv = Model.presetsArgv(root.configHome)
+    if (presetNamesProcess.running || presetsProcess.running) return
+    var argv = Model.presetNamesArgv(root.configHome)
     if (!argv) return
     root.presetReads += 1
-    presetsProcess.command = argv
-    presetsProcess.running = true
+    presetNamesProcess.command = argv
+    presetNamesProcess.running = true
   }
 
   function readPending() {
-    if (!root.active || !root.pkgScript || pendingProcess.running) return
+    // Closed, the bar's slow poll asks only while something is queued, so the
+    // dot clears after an apply.
+    if (!root.active && !(root.background && Model.pendingDue(root.pending, root.pendingSync))) return
+    if (!root.pkgScript || pendingProcess.running) return
     root.pendingGen = root.appsGen
     pendingProcess.command = Model.pendingArgv(root.pkgScript)
     pendingProcess.running = true
@@ -347,6 +354,7 @@ Singleton {
     if (root.mutating) { root.lastError = root.busyText(); return false }
     if (!argvs || argvs.length === 0) return false
     for (var i = 0; i < argvs.length; i++) if (!argvs[i]) return false
+    root.opSeq += 1
     root.lastError = ""
     root.consoleAfter = null
     root.next = nextStep || null
@@ -507,6 +515,7 @@ Singleton {
   function startStream(argv, title, name) {
     if (root.mutating) { root.lastError = root.busyText(); return false }
     if (!argv) return false
+    root.opSeq += 1
     return root.beginStream(argv, title, false, name)
   }
 
@@ -641,8 +650,11 @@ Singleton {
   }
 
   function abandon() {
-    if (!actionProcess.running && root.next === null) return
+    if (!actionProcess.running && root.next === null && root.queue.length === 0) return
+    root.opSeq += 1
     root.userAbandoned = true
+    root.abandoning = true
+    root.queue = []   // or the exit of the command we stop starts the next one
     if (root.next !== null) {
       // Only before rm starts is it certain that nothing was deleted.
       var why = Model.abandonMessage(root.next, root.pendingVerb)
@@ -650,7 +662,6 @@ Singleton {
       deadlineTimer.stop()
       root.next = null
       root.lastError = why
-      root.abandoning = true
     } else root.lastError = "giving up on " + root.pendingVerb + " — asking it to stop"
     if (actionProcess.running) {
       actionProcess.signal(15)
@@ -1000,11 +1011,28 @@ Singleton {
     onExited: function(code) { root.sshKeys = Model.parseSshKeys(keysOut.text) }
   }
 
+  // Two steps, names then bodies. 124 is timeout's: keep what is shown.
+  Process {
+    id: presetNamesProcess
+    stdout: StdioCollector { id: presetNamesOut; waitForEnd: true }
+    onExited: function(code) {
+      if (code === 124) return
+      var names = Model.parsePresetNames(presetNamesOut.text)
+      var argv = Model.presetsArgv(root.configHome, names)
+      if (!argv) { root.presets = []; root.presetErrors = []; root.presetMore = 0; return }
+      presetsProcess.total = names.length
+      presetsProcess.command = argv
+      presetsProcess.running = true
+    }
+  }
+
   Process {
     id: presetsProcess
+    property int total: 0
     stdout: StdioCollector { id: presetsOut; waitForEnd: true }
     onExited: function(code) {
-      var r = Model.parsePresets(presetsOut.text)
+      if (code === 124) return
+      var r = Model.parsePresets(presetsOut.text, total)
       root.presets = r.presets
       root.presetErrors = r.errors
       root.presetMore = r.more
@@ -1031,7 +1059,7 @@ Singleton {
     }
     onLoadFailed: {
       root.pkgScript = ""; root.optReply = ""; root.pkgDone = true
-      root.pending = ({ ok: false, machines: {}, service: false })   // its answer went with it
+      root.pending = Model.emptyPending()   // its answer went with it
     }
   }
 
@@ -1133,7 +1161,9 @@ Singleton {
         // Started on the next tick, not from inside this process's own exit.
         // The queue is only consumed in the same synchronous step that starts
         // the next command, so `mutating` never drops between the two.
+        var seq = root.opSeq
         Qt.callLater(function() {
+          if (!Model.continuationDue(seq, root.opSeq, root.queue.length)) return
           // Launch before slicing, so the two holders of the lock overlap: a
           // late tick makes the plugin slow, never unsafe. Slicing first would
           // leave a window with an empty queue and no running Process.

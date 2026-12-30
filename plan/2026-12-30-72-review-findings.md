@@ -267,6 +267,7 @@ None yet.
 - 2: `nix flake check` → all checks passed; `node tests/run.js` → 226 passed; `qmllint` finds no syntax errors in any QML file (behaviour in step 8)
 - 3: `node tests/run.js` → 226 passed, 5 failed before the change; 231 passed, 0 failed after. `nix flake check` → all checks passed
 - 4: `node tests/run.js` → 231 passed, 5 failed before the change; 236 passed, 0 failed after
+- 5: `node tests/run.js` → 236 passed, 1 failed before the change (B13); 237 passed, 0 failed after. `nix flake check` → all checks passed; `qmllint` → no syntax errors (behaviour in step 8)
 
 ## Review triage
 
