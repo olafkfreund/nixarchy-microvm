@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 issue: 72
 intent: intent/2026-12-30-72-review-findings.md
 ---
@@ -31,8 +31,10 @@ are on `main` at d6cf20d. Upstream is nixarchy at 66f92e15.
   and the line is identical. Message: "`<name>` changed since you opened this
   form: close it and edit again". Nothing typed is lost until the user closes.
 - **B4, console port.** `actionsFor` offers a permanent VM's console only when
-  the pending read is good: with nixarchy.pkg present, `pending.ok`, not stale
-  and not syncing. A reply of `ok: false` keeps the last value and marks it
+  the pending read is good: `pending.ok`, not stale and not syncing. Without
+  nixarchy.pkg nobody can say whether the port is applied, so the console is not
+  offered there and the hint says why (changed after the plan review, codex F3:
+  the first version offered it, which O4 does not allow). A reply of `ok: false` keeps the last value and marks it
   stale. A changed `apps.nix` marks a sync as due even while closed, and
   closing no longer clears that mark.
 - **B5, help sheet.** `focusTarget` returns `help` while the sheet is open, in
