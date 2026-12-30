@@ -234,7 +234,6 @@ FocusScope {
   function openRequestedForm() {
     var r = root.formRequest
     if (!r || !MicrovmState.upstreamReady) return
-    MicrovmState.lastError = ""
     openForm(r.kind, r.field, r.preset)
   }
 
@@ -242,8 +241,9 @@ FocusScope {
   function openForm(kind, field, preset) {
     root.formRequest = null
     if (!MicrovmState.featureState.upstreamOk) {
-      MicrovmState.lastError = MicrovmState.upstreamError || "checking nixarchy…"
-      if (!MicrovmState.upstreamReady) root.formRequest = { kind: kind, field: field, preset: preset }
+      // While checking, the line under the list says so by itself.
+      if (MicrovmState.upstreamReady) MicrovmState.lastError = MicrovmState.upstreamError
+      else root.formRequest = { kind: kind, field: field, preset: preset }
       return
     }
     setMode("form")
@@ -259,6 +259,7 @@ FocusScope {
   // permanent one.
   function openEdit(row) {
     setMode("form")
+    MicrovmState.lastError = ""   // "close it and edit again" has been done
     MicrovmState.resetAgent(root.surface)
     createForm.startEdit(row)
   }

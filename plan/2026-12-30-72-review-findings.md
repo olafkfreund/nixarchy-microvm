@@ -262,6 +262,13 @@ the previous release, whose parser already accepts them.
 - Step 6 used `t2` as well as `t1`, so both reproductions could share one wait.
 - Step 6 also hides a row's "Open the console" tooltip unless the row is
   highlighted: with U3 fixed, it named a row that Enter would not act on.
+- Step 8: the owner's bar has no microvm widget, so the stale edit was tested
+  with one surface and nixarchy.pkg's writer instead of two surfaces.
+- Step 8 found two leftovers, fixed with it: a red "checking nixarchy…" that
+  stayed after the check, and the refusal text shown on the reopened edit. The
+  second fix has not been seen live.
+- Step 8 not done yet: the help sheet over a review and over an assist reply, and
+  the refresh button re-reading presets. The control request went unanswered.
 - `AGENTS.md` changed too, one sentence: its preset rule named the one function
   that read the folder, and there are two now.
 
@@ -277,6 +284,10 @@ the previous release, whose parser already accepts them.
 - 7: `nix flake check` → all checks passed (`docs-sync` included)
 - 6: U2 real: `SIGSTOP on 'nixarchy-vm stop t2', answered 0.6 s after the 90 s limit` → "Busy: restarting t2", then the same question again. After the fix: the question opens when the process has ended, and one answer ran `nixarchy-vm stop --force t2`
 - 6: U3 real: `t1 started from a terminal, pointer still at 1104,674` → the highlight went from shadow to rfactory-notes-smoke. After the fix it stays on shadow, and moves when the pointer does
+- 8: `a log of every nixarchy-vm command line, on t1 and t2` → s, enter, r and create-and-start each ran `run --detach --no-ssh-agent --no-gpg-agent`; f with SSH only ran `--ssh-agent --no-gpg-agent` and the row said "Forwarding: SSH"
+- 8: `p1 edit open, line replaced by nixarchy-pkg opt replace, then submit` → "p1 changed since you opened this form: close it and edit again"; the newer line stayed
+- 8: `filter t2, clear, esc, t` → acted on the highlighted row, t1; click from Template into Shares, then Enter → submitted; cold {"create":true} opened the form, also after a help probe slowed to 6 s; v pressed during that probe → no form
+- 8: `diff of apps.nix, services.nix and shell.json with the copies` → identical; t1, t2 and p1 removed; the owner's plugin link restored; bar healthy
 
 ## Review triage
 
