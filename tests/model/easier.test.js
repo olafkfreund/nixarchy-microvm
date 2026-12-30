@@ -123,7 +123,8 @@ test("O6: the port is on the row, and Y copies exactly what the console runs", (
 })
 
 test("O2: the legend names what the highlighted VM's keys do, and only then", () => {
-  const legend = (name, state, view) => Model.rowLegend(at(EVERY, name), state || ALL, view || { active: true })
+  const legend = (name, state, view) => Model.rowLegend(at(EVERY, name), state || ALL, view || { active: true }).replace(/\u00a0/g, " ")
+  ok(!/\S \S/.test(Model.rowLegend(at(EVERY, "up"), ALL, { active: true })), "a key and its word stay on one line")
   eq(legend("run"), "enter console   s stop   r restart   d duplicate   t secrets   l log   x delete   y copy name")
   eq(legend("off"), "enter console   s start   m edit   d duplicate   f agents   t secrets   l log   x delete   y copy name")
   eq(legend("9old"), "y copy name")

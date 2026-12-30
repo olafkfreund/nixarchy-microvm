@@ -2089,7 +2089,8 @@ function rowLegend(row, state, view) {
   var out = []
   for (var i = 0; i < ROW_LEGEND.length; i++) {
     var a = actionFor(row, state, ROW_LEGEND[i][0])
-    if (a && a.enabled) out.push(a.key + " " + ROW_LEGEND[i][1])
+    // No-break spaces: a line break falls between two keys, never inside one.
+    if (a && a.enabled) out.push(a.key + "\u00a0" + ROW_LEGEND[i][1].replace(" ", "\u00a0"))
   }
   return out.join("   ")
 }

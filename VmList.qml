@@ -421,7 +421,11 @@ Item {
       anchors.verticalCenter: parent.verticalCenter
       anchors.leftMargin: Style.spacing.xl
       anchors.rightMargin: Style.spacing.xl
-      implicitHeight: Math.max(identity.implicitHeight, rowActions.implicitHeight)
+      // Nine buttons beside the text leave a name no room in a narrow card with
+      // large text, so there they take a line of their own, as on the cards.
+      readonly property bool stacked: width < Style.space(410)
+      implicitHeight: stacked && rowActions.implicitHeight > 0 ? identity.implicitHeight + Style.spacing.xs + rowActions.implicitHeight
+        : Math.max(identity.implicitHeight, rowActions.implicitHeight)
 
       Rectangle {
         id: stateDot
@@ -448,9 +452,9 @@ Item {
         id: identity
         anchors.left: stateDot.right
         anchors.leftMargin: Style.spacing.xl
-        anchors.right: rowActions.left
-        anchors.rightMargin: Style.spacing.lg
-        anchors.verticalCenter: parent.verticalCenter
+        anchors.right: rowContent.stacked ? parent.right : rowActions.left
+        anchors.rightMargin: rowContent.stacked ? 0 : Style.spacing.lg
+        y: rowContent.stacked ? 0 : Math.round((rowContent.height - implicitHeight) / 2)
         spacing: Style.spacing.xxs
 
         Row {
@@ -534,7 +538,7 @@ Item {
         actions: rowSurface.actions
         anchors.right: parent.right
         anchors.rightMargin: Style.spacing.md
-        anchors.verticalCenter: parent.verticalCenter
+        y: rowContent.stacked ? rowContent.height - implicitHeight : Math.round((rowContent.height - implicitHeight) / 2)
       }
     }
   }

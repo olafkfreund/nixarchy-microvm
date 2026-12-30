@@ -273,6 +273,9 @@ reads everything this one leaves behind.
 - Step 6: the reason line above the counts keeps one line of height when it is
   empty, so the card holds its size while the highlight moves (O2). Only a
   reason that wraps, such as an old-style name in the popup, still adds a line.
+- Steps 5 and 6, found while preparing step 8: in a card too narrow for nine
+  buttons beside the text (large text in the popup), a list row puts them on a
+  line of their own, as the overview cards do. They cut names to one letter.
 
 ## Evidence
 
@@ -286,6 +289,7 @@ reads everything this one leaves behind.
 - 6: `nix flake check` → all checks passed, `files-list` included; `qmllint` on the 9 QML files → no syntax errors
 - 6: the real view in an offscreen Quickshell, with stand-in commands and real mouse and key events → 47 checks passed (28 mouse, 19 keys). First run: 3 real failures (focus after an agent reply, twice; height changing with the highlight), fixed in this step
 - 7: `node tests/run.js` → 249 passed, 1 failed before the README change (`d` is not in the README); 250 passed, 0 failed after; `nix flake check` and `nix flake check --all-systems --no-build` → all checks passed
+- 8: offscreen, before the live part: the note appears when the reads fail and goes away when they work again, with the rows kept; Create while another change runs → refused as busy, the form stays; pictures with flexoki-light and with everforest at text size 15 looked at
 
 ## Review triage
 
