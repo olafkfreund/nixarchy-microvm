@@ -265,6 +265,9 @@ None yet.
 
 ## Evidence
 
+
+- 1: `node tests/run.js` → 238 passed, 2 failed before the change (O3, O4); 240 passed, 0 failed after
+
 ## Review triage
 
 - codex r1: 8 findings

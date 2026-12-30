@@ -21,10 +21,39 @@ var Glyph = {
   alert: String.fromCodePoint(0xF002A),
   close: String.fromCodePoint(0xF0156),
   keyboard: String.fromCodePoint(0xF030C),
-  secret: String.fromCodePoint(0xF0306)
+  secret: String.fromCodePoint(0xF0306),
+  forwarding: String.fromCodePoint(0xF0237),
+  duplicate: String.fromCodePoint(0xF0334),
+  copySsh: String.fromCodePoint(0xF08A9)
 }
 
 var MAX_FIELD = 64
+
+// ---------------------------------------------------------------- colour
+
+function mixColor(a, b, share) {
+  return { r: a.r * share + b.r * (1 - share), g: a.g * share + b.g * (1 - share), b: a.b * share + b.b * (1 - share) }
+}
+
+// WCAG 2 contrast of two {r, g, b} colours, 1 to 21.
+function contrastRatio(a, b) {
+  function channel(v) { return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4) }
+  function luminance(c) { return 0.2126 * channel(c.r) + 0.7152 * channel(c.g) + 0.0722 * channel(c.b) }
+  var x = luminance(a), y = luminance(b)
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05)
+}
+
+// Text that steps back without getting hard to read, on dark and light themes
+// alike: the least text colour in the background that still has 4.5:1, on the
+// plain card and on a highlighted row.
+function secondaryText(foreground, background) {
+  var highlighted = mixColor(foreground, background, 0.12)
+  for (var share = 60; share < 100; share += 5) {
+    var c = mixColor(foreground, background, share / 100)
+    if (contrastRatio(c, background) >= 4.5 && contrastRatio(c, highlighted) >= 4.5) return c
+  }
+  return { r: foreground.r, g: foreground.g, b: foreground.b }
+}
 
 // ---------------------------------------------------------------- keys
 //
@@ -1902,7 +1931,7 @@ function actionsFor(row, state) {
     if (running) out.push(action("stop", "s", Glyph.stop, "Stop  (s)", true, free))
     else out.push(action("start", "s", Glyph.play, "Start, with the build log here  (s)", false, free))
     if (row.runtime === "stopped" && forwardingLanes(s.forwarding).length)
-      out.push(action("startForwarding", "f", Glyph.secret, "Start with signing-agent forwarding  (f)", false, free))
+      out.push(action("startForwarding", "f", Glyph.forwarding, "Start with signing-agent forwarding  (f)", false, free))
     out.push(action("logs", "l", Glyph.logs, "Follow the journal  (l)", false, true))
     if (s.secrets === true) out.push(action("secrets", "t", Glyph.secret, "Secrets  (t)", false, true))
     if (!running) out.push(action("edit", "m", Glyph.edit, "Change the template  (m)", false, free))
