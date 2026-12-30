@@ -259,6 +259,9 @@ the previous release, whose parser already accepts them.
 
 - Step 7 was done before step 6: no text in it depends on whether U2 or U3 is
   real, and step 6 needs the owner's desktop.
+- Step 6 used `t2` as well as `t1`, so both reproductions could share one wait.
+- Step 6 also hides a row's "Open the console" tooltip unless the row is
+  highlighted: with U3 fixed, it named a row that Enter would not act on.
 - `AGENTS.md` changed too, one sentence: its preset rule named the one function
   that read the folder, and there are two now.
 
@@ -272,6 +275,8 @@ the previous release, whose parser already accepts them.
 - 4: `node tests/run.js` → 231 passed, 5 failed before the change; 236 passed, 0 failed after
 - 5: `node tests/run.js` → 236 passed, 1 failed before the change (B13); 237 passed, 0 failed after. `nix flake check` → all checks passed; `qmllint` → no syntax errors (behaviour in step 8)
 - 7: `nix flake check` → all checks passed (`docs-sync` included)
+- 6: U2 real: `SIGSTOP on 'nixarchy-vm stop t2', answered 0.6 s after the 90 s limit` → "Busy: restarting t2", then the same question again. After the fix: the question opens when the process has ended, and one answer ran `nixarchy-vm stop --force t2`
+- 6: U3 real: `t1 started from a terminal, pointer still at 1104,674` → the highlight went from shadow to rfactory-notes-smoke. After the fix it stays on shadow, and moves when the pointer does
 
 ## Review triage
 

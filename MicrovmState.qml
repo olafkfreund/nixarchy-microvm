@@ -355,6 +355,7 @@ Singleton {
     if (!argvs || argvs.length === 0) return false
     for (var i = 0; i < argvs.length; i++) if (!argvs[i]) return false
     root.opSeq += 1
+    root.heldOffer = null
     root.lastError = ""
     root.consoleAfter = null
     root.next = nextStep || null
@@ -384,6 +385,9 @@ Singleton {
   // Both surfaces ask the same question; the epoch makes only one answer count.
   property var forceOffer: null
   property int forceEpoch: 0
+  // The same question, kept until the stop that hung has exited: a yes before
+  // that is refused as busy, and the question comes straight back.
+  property var heldOffer: null
   // X, on any path: a plain stop has no `next`, so `abandoning` stays false.
   property bool userAbandoned: false
 
@@ -609,7 +613,9 @@ Singleton {
       root.abandon()
       root.userAbandoned = false   // the timer gave up, not the user
       root.lastError = Model.waitTimeoutMessage(waiting)
-      root.offerForce({ key: "disposable:" + waiting.name, verb: "stopping", timedOut: true, forceStop: root.featureState.forceStop })
+      var offer = { key: "disposable:" + waiting.name, verb: "stopping", timedOut: true, forceStop: root.featureState.forceStop }
+      if (actionProcess.running) root.heldOffer = offer
+      else root.offerForce(offer)
     }
   }
 
@@ -652,6 +658,7 @@ Singleton {
   function abandon() {
     if (!actionProcess.running && root.next === null && root.queue.length === 0) return
     root.opSeq += 1
+    root.heldOffer = null
     root.userAbandoned = true
     root.abandoning = true
     root.queue = []   // or the exit of the command we stop starts the next one
@@ -1149,6 +1156,9 @@ Singleton {
         root.abandoning = false
         root.pendingVerb = ""
         root.pendingKey = ""
+        var held = root.heldOffer
+        root.heldOffer = null
+        if (held) root.offerForce(held)
         if (root.active || root.background) root.refresh()
         return
       }
