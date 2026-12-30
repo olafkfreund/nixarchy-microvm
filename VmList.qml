@@ -38,15 +38,16 @@ Item {
   property string fontFamily: Style.font.family
   property var fontSize: ({ caption: Style.font.caption, body: Style.font.body, display: Style.font.display, iconSmall: Style.font.iconSmall, icon: Style.font.icon })
 
-  readonly property color dim: Qt.darker(foreground, 1.5)
+  property color dim: foreground   // the view computes it (Model.secondaryText)
   readonly property int count: rowModel.count
 
   // Fixed from the font sizes: name, template, status, uptime/memory and
-  // configured lines, then the CPU slot. One cell height serves the grid and
+  // configured lines, the buttons, then the CPU slot. One cell height serves the grid and
   // Model.cardsNaturalHeight, so nothing scrolls inside the body.
   readonly property int lineHeight: Math.ceil(fontSize.caption * 1.5)
   readonly property int cpuSlotHeight: Style.space(28)
-  readonly property int cardHeight: Math.ceil(fontSize.body * 1.6) + 5 * lineHeight + cpuSlotHeight + 2 * Style.spacing.xl
+  readonly property int actionsHeight: Style.space(22) + Style.spacing.md
+  readonly property int cardHeight: Math.ceil(fontSize.body * 1.6) + 5 * lineHeight + actionsHeight + cpuSlotHeight + 2 * Style.spacing.xl
   readonly property int cellHeight: cardHeight + Style.spacing.md
   readonly property int columns: Model.cardColumns(width, Style.space(large ? 360 : 260))
 
@@ -203,7 +204,6 @@ Item {
 
     hasCursor: root.cursorActive && rowIndex === root.cursorIndex
     foreground: root.foreground
-    opacity: card.rowPending ? 0.7 : 1.0
 
     MouseArea {
       id: cardMouse
@@ -225,10 +225,10 @@ Item {
       id: cardActions
       row: card.row
       actions: card.actions
-      anchors.right: parent.right
-      anchors.rightMargin: Style.spacing.md
-      anchors.top: parent.top
-      anchors.topMargin: Style.spacing.md
+      anchors.left: parent.left
+      anchors.leftMargin: Style.spacing.xl
+      anchors.bottom: cpuSlot.top
+      anchors.bottomMargin: Style.spacing.md
     }
 
     Column {
@@ -238,7 +238,7 @@ Item {
       anchors.margins: Style.spacing.xl
 
       Row {
-        width: parent.width - cardActions.width - Style.spacing.md
+        width: parent.width
         height: Math.ceil(root.fontSize.body * 1.6)
         spacing: Style.spacing.md
 
@@ -278,7 +278,7 @@ Item {
       Text {
         width: parent.width
         height: root.lineHeight
-        text: Model.join([card.row.ownerText, card.row.template, Model.ownershipText(card.row)])
+        text: Model.join([card.row.ownerText, card.row.template, Model.ownershipText(card.row), Model.portText(card.row)])
         textFormat: Text.PlainText
         color: root.dim
         font.family: root.fontFamily
@@ -397,7 +397,6 @@ Item {
     foreground: root.foreground
     implicitHeight: rowContent.implicitHeight + Style.spacing.xxl
     height: implicitHeight
-    opacity: rowSurface.rowPending ? 0.7 : 1.0
 
     MouseArea {
       id: rowMouse
@@ -422,7 +421,11 @@ Item {
       anchors.verticalCenter: parent.verticalCenter
       anchors.leftMargin: Style.spacing.xl
       anchors.rightMargin: Style.spacing.xl
-      implicitHeight: Math.max(identity.implicitHeight, rowActions.implicitHeight)
+      // Nine buttons beside the text leave a name no room in a narrow card with
+      // large text, so there they take a line of their own, as on the cards.
+      readonly property bool stacked: width < Style.space(410)
+      implicitHeight: stacked && rowActions.implicitHeight > 0 ? identity.implicitHeight + Style.spacing.xs + rowActions.implicitHeight
+        : Math.max(identity.implicitHeight, rowActions.implicitHeight)
 
       Rectangle {
         id: stateDot
@@ -449,9 +452,9 @@ Item {
         id: identity
         anchors.left: stateDot.right
         anchors.leftMargin: Style.spacing.xl
-        anchors.right: rowActions.left
-        anchors.rightMargin: Style.spacing.lg
-        anchors.verticalCenter: parent.verticalCenter
+        anchors.right: rowContent.stacked ? parent.right : rowActions.left
+        anchors.rightMargin: rowContent.stacked ? 0 : Style.spacing.lg
+        y: rowContent.stacked ? 0 : Math.round((rowContent.height - implicitHeight) / 2)
         spacing: Style.spacing.xxs
 
         Row {
@@ -495,7 +498,7 @@ Item {
 
         Text {
           width: parent.width
-          text: Model.join([rowSurface.row.ownerText, rowSurface.row.template, Model.ownershipText(rowSurface.row)])
+          text: Model.join([rowSurface.row.ownerText, rowSurface.row.template, Model.ownershipText(rowSurface.row), Model.portText(rowSurface.row)])
           textFormat: Text.PlainText
           visible: text !== ""
           color: root.dim
@@ -535,7 +538,7 @@ Item {
         actions: rowSurface.actions
         anchors.right: parent.right
         anchors.rightMargin: Style.spacing.md
-        anchors.verticalCenter: parent.verticalCenter
+        y: rowContent.stacked ? rowContent.height - implicitHeight : Math.round((rowContent.height - implicitHeight) / 2)
       }
     }
   }

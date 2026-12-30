@@ -163,15 +163,15 @@ test("submitArgvs: edits need the upstream verdict and pkg for permanent VMs", (
 
 test("actionsFor, disposable: Enter opens the console, starting a stopped VM first", () => {
   const stopped = row("disposable", "alice"), running = row("disposable", "bob")
-  eq(verbs(stopped, NONE), ["startConsole", "start", "logs", "edit", "remove", "copy"])
+  eq(verbs(stopped, NONE), ["startConsole", "start", "logs", "edit", "remove", "duplicate", "copy"])
   eq(Model.verbForKey(stopped, NONE, "enter"), "startConsole")
   eq(Model.actionFor(stopped, NONE, "startConsole").enabled, true)
   eq(Model.verbForKey(stopped, NONE, "s"), "start")
-  eq(verbs(running, NONE), ["console", "restart", "stop", "logs", "remove", "copy"])
+  eq(verbs(running, NONE), ["console", "restart", "stop", "logs", "remove", "duplicate", "copy"])
   eq(Model.verbForKey(running, NONE, "enter"), "console")
-  eq(verbs(stopped, ALL), ["startConsole", "start", "logs", "edit", "remove", "copy"])
+  eq(verbs(stopped, ALL), ["startConsole", "start", "logs", "edit", "remove", "duplicate", "copy"])
   eq(Model.verbForKey(stopped, ALL, "enter"), "startConsole")
-  eq(verbs(running, ALL), ["console", "restart", "stop", "logs", "remove", "copy"])
+  eq(verbs(running, ALL), ["console", "restart", "stop", "logs", "remove", "duplicate", "copy"])
   eq(verbs(stopped, {}), ["copy"])
   eq(verbs(running, { upstreamOk: false, upstreamError: "update nixarchy" }), ["copy"])
   eq(Model.verbForKey(stopped, {}, "s"), null)
@@ -180,9 +180,9 @@ test("actionsFor, disposable: Enter opens the console, starting a stopped VM fir
 test("actionsFor, permanent: ownership and the unit decide", () => {
   const p1 = row("permanent", "p1"), p2 = row("permanent", "p2"), p3 = row("permanent", "p3"), p4 = row("permanent", "p4")
   const appliedP1 = Object.assign({}, p1, { pending: false })
-  eq(verbs(appliedP1, ALL), ["console", "restart", "stop", "logs", "edit", "remove", "copy"])   // managed, running, port and key
-  eq(verbs(appliedP1, NONE), ["console", "restart", "stop", "logs", "remove", "copy"])           // no nixarchy.pkg: no edit
-  eq(verbs(appliedP1, { upstreamOk: true }), ["console", "restart", "stop", "logs", "remove", "copy"])
+  eq(verbs(appliedP1, ALL), ["console", "copySsh", "restart", "stop", "logs", "edit", "remove", "duplicate", "copy"])   // managed, running, port and key
+  eq(verbs(appliedP1, NONE), ["console", "copySsh", "restart", "stop", "logs", "remove", "copy"])           // no nixarchy.pkg: no edit
+  eq(verbs(appliedP1, { upstreamOk: true }), ["console", "copySsh", "restart", "stop", "logs", "remove", "copy"])
   eq(verbs(p2, ALL), ["start", "logs", "copy"])                                           // flake, failed
   eq(verbs(p3, ALL), ["start", "logs", "copy"])                                           // flake, stopped
   eq(verbs(p4, ALL), ["copy"])                                                            // managed-unsupported, not built
@@ -200,9 +200,9 @@ test("actionsFor, permanent: ownership and the unit decide", () => {
 
 test("the lock disables mutations and nothing else", () => {
   const locked = Model.actionsFor(Object.assign({}, row("permanent", "p1"), { pending: false }), Object.assign({ mutating: true }, ALL))
-  eq(locked.filter(a => a.enabled).map(a => a.verb), ["console", "logs", "copy"])
+  eq(locked.filter(a => a.enabled).map(a => a.verb), ["console", "copySsh", "logs", "duplicate", "copy"])
   const d = Model.actionsFor(row("disposable", "alice"), Object.assign({ mutating: true }, NONE))
-  eq(d.filter(a => a.enabled).map(a => a.verb), ["logs", "copy"])
+  eq(d.filter(a => a.enabled).map(a => a.verb), ["logs", "duplicate", "copy"])
   eq(d.find(a => a.verb === "startConsole").enabled, false)
   eq(Model.actionFor(row("disposable", "alice"), NONE, "remove").danger, true)
 })
@@ -252,8 +252,8 @@ test("stop-agents eligibility uses live capability and lock regardless of invent
 
 test("buttonsFor shows one button per verb", () => {
   const stopped = row("disposable", "alice")
-  eq(Model.buttonsFor(stopped, NONE).map(a => a.verb), ["startConsole", "start", "logs", "edit", "remove", "copy"])
-  eq(Model.buttonsFor(Object.assign({}, row("permanent", "p1"), { pending: false }), ALL).map(a => a.verb), ["console", "restart", "stop", "logs", "edit", "remove", "copy"])
+  eq(Model.buttonsFor(stopped, NONE).map(a => a.verb), ["startConsole", "start", "logs", "edit", "remove", "duplicate", "copy"])
+  eq(Model.buttonsFor(Object.assign({}, row("permanent", "p1"), { pending: false }), ALL).map(a => a.verb), ["console", "copySsh", "restart", "stop", "logs", "edit", "remove", "duplicate", "copy"])
 })
 
 // razer's services.nix (2026-09-01): a header, the module, no microvm row.

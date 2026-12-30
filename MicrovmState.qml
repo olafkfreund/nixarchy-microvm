@@ -19,7 +19,10 @@ Singleton {
   property var settings: ({})
 
   readonly property int refreshIntervalSec: Math.max(5, Number(settings.refreshIntervalSec || 30))
-  readonly property bool showStopped: settings.showStopped !== false
+  // z and n, for both surfaces, until the shell restarts. null: the setting decides.
+  property var stoppedChoice: null
+  property bool sortByName: false
+  readonly property bool showStopped: stoppedChoice === null ? settings.showStopped !== false : stoppedChoice === true
   readonly property bool aiAssist: settings.aiAssist !== false
   readonly property bool notify: settings.notify !== false
 
@@ -199,8 +202,8 @@ Singleton {
   property string appsText: ""
 
   readonly property var allRows: Model.rowsFor(
-    Model.disposableRows(root.vms).concat(Model.permanentRows(root.units, root.machines, root.pending, root.pendingUnsure || !root.unitsRead)), root.home)
-  readonly property var rows: root.showStopped ? root.allRows : root.allRows.filter(function(r) { return r.runtime === "running" })
+    Model.disposableRows(root.vms).concat(Model.permanentRows(root.units, root.machines, root.pending, root.pendingUnsure || !root.unitsRead)), root.home, root.sortByName)
+  readonly property var rows: Model.shownRows(root.allRows, root.showStopped)
   readonly property var counts: Model.counts(root.allRows)
 
   property bool reachable: true
@@ -235,6 +238,7 @@ Singleton {
   property bool unitsStale: false
   property bool pendingStale: false
   property bool helpStale: false
+  readonly property var staleKeys: Model.staleList({ vms: root.vmsStale, units: root.unitsStale, pending: root.pendingStale, help: root.helpStale })
   // Follow-up commands of a multi-step action (create permanent = enable the
   // service, then write the line).
   property var queue: []
@@ -756,8 +760,15 @@ Singleton {
     return detach(Model.applyTerminalArgv())
   }
 
-  function copyName(name) {
-    var argv = Model.copyArgv(name)
+  function copyName(name) { copy(Model.copyArgv(name)) }
+
+  // What Enter would run, as text. Refused unless the row offers it.
+  function copySsh(row) {
+    if (Model.actionFor(row, root.featureState, "copySsh"))
+      copy(Model.copyTextArgv(Model.sshCommandText(row.sshPort, row.sshKey, root.sshKeys, root.home)))
+  }
+
+  function copy(argv) {
     if (!argv || copyProcess.running) return
     copyProcess.command = argv
     copyProcess.running = true
@@ -856,7 +867,7 @@ Singleton {
       agent: root.agentId,
       agentSupported: root.agent !== "",
       schemaLoaded: root.schemaText !== "",
-      stale: Model.staleList({ vms: root.vmsStale, units: root.unitsStale, pending: root.pendingStale, help: root.helpStale }),
+      stale: root.staleKeys,
       command: root.pendingCommand,
       pid: actionProcess.processId,
       agentError: root.agentError,
@@ -865,6 +876,8 @@ Singleton {
       lastError: root.lastError,
       forceOffer: root.forceOffer,
       listError: root.listError,
+      showStopped: root.showStopped,
+      sortByName: root.sortByName,
       statsHolders: root.statsHolders,
       statsReads: root.statsReads,
       presetReads: root.presetReads,

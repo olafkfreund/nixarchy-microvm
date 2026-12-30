@@ -19,7 +19,7 @@ FocusScope {
   property color foreground: Commons.Color.foreground
   property string fontFamily: Style.font.family
   property var fontSize: ({ caption: Style.font.caption, body: Style.font.body, display: Style.font.display, iconSmall: Style.font.iconSmall, icon: Style.font.icon })
-  readonly property color dim: Qt.darker(foreground, 1.5)
+  property color dim: foreground   // the view computes it (Model.secondaryText)
 
   property bool follow: true
 
@@ -124,16 +124,17 @@ FocusScope {
       }
     }
 
-    Text {
+    StepBar {
       id: hint
       width: parent.width
-      horizontalAlignment: Text.AlignRight
-      text: (root.follow ? "following   " : "G follow   ") + "j k scroll   esc back" + (root.running ? " (keeps running)" : "")
-      textFormat: Text.PlainText
-      color: root.foreground
-      opacity: 0.65
-      font.family: root.fontFamily
-      font.pixelSize: root.fontSize.caption
+      foreground: root.foreground
+      dim: root.dim
+      fontFamily: root.fontFamily
+      fontSize: root.fontSize.caption
+      widestHint: "G follow   j k scroll   esc back (keeps running)"
+      hint: (root.follow ? "following   " : "G follow   ") + "j k scroll   esc back" + (root.running ? " (keeps running)" : "")
+      actions: [{ text: "Follow", enabled: !root.follow, run: function() { root.toEnd() } },
+                { text: "Back", run: function() { root.backRequested() } }]
     }
   }
 }

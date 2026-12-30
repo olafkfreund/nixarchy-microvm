@@ -26,6 +26,7 @@
         ./CreateForm.qml
         ./LogView.qml
         ./ShortcutSheet.qml
+        ./StepBar.qml
         ./microvm-binds.lua
       ];
 
@@ -91,6 +92,8 @@
               cp -r ${./tests} tests
               cp ${./Model.js} Model.js
               cp ${./schema.json} schema.json
+              # A test holds the README's key table to the keys the list offers.
+              cp ${./README.md} README.md
               # The keyboard drift alarm scans the QML for bound keys, so the
               # sandbox has to hold it. Taken from the built package rather than
               # listed again, so it cannot fall out of step with the files list.

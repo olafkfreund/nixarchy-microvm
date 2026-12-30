@@ -21,10 +21,39 @@ var Glyph = {
   alert: String.fromCodePoint(0xF002A),
   close: String.fromCodePoint(0xF0156),
   keyboard: String.fromCodePoint(0xF030C),
-  secret: String.fromCodePoint(0xF0306)
+  secret: String.fromCodePoint(0xF0306),
+  forwarding: String.fromCodePoint(0xF0237),
+  duplicate: String.fromCodePoint(0xF0334),
+  copySsh: String.fromCodePoint(0xF08A9)
 }
 
 var MAX_FIELD = 64
+
+// ---------------------------------------------------------------- colour
+
+function mixColor(a, b, share) {
+  return { r: a.r * share + b.r * (1 - share), g: a.g * share + b.g * (1 - share), b: a.b * share + b.b * (1 - share) }
+}
+
+// WCAG 2 contrast of two {r, g, b} colours, 1 to 21.
+function contrastRatio(a, b) {
+  function channel(v) { return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4) }
+  function luminance(c) { return 0.2126 * channel(c.r) + 0.7152 * channel(c.g) + 0.0722 * channel(c.b) }
+  var x = luminance(a), y = luminance(b)
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05)
+}
+
+// Text that steps back without getting hard to read, on dark and light themes
+// alike: the least text colour in the background that still has 4.5:1, on the
+// plain card and on a highlighted row.
+function secondaryText(foreground, background) {
+  var highlighted = mixColor(foreground, background, 0.12)
+  for (var share = 60; share < 100; share += 5) {
+    var c = mixColor(foreground, background, share / 100)
+    if (contrastRatio(c, background) >= 4.5 && contrastRatio(c, highlighted) >= 4.5) return c
+  }
+  return { r: foreground.r, g: foreground.g, b: foreground.b }
+}
 
 // ---------------------------------------------------------------- keys
 //
@@ -45,7 +74,9 @@ var SHORTCUTS = [
   { group: "VM", keys: "l", text: "Follow its journal in a terminal" },
   { group: "VM", keys: "m", text: "Edit it: the template, or every field of a permanent VM" },
   { group: "VM", keys: "x", text: "Delete it (running disposable stopped first; permanent state kept)" },
+  { group: "VM", keys: "d", text: "New VM with the same settings (no disk, no secrets)" },
   { group: "VM", keys: "y", text: "Copy its name" },
+  { group: "VM", keys: "Y", text: "Copy the SSH command of a running permanent VM" },
   { group: "VM", keys: "t", text: "Its secrets: import one, or clear them (disposable)" },
 
   { group: "All VMs", keys: "c", text: "Create a new VM (opens at the name)" },
@@ -58,6 +89,8 @@ var SHORTCUTS = [
   { group: "Panel", keys: "o", text: "Show the build log" },
   { group: "Panel", keys: "u", text: "Refresh now" },
   { group: "Panel", keys: "v", text: "Switch between the list and the overview" },
+  { group: "Panel", keys: "z", text: "Show running VMs only, or all (until the shell restarts)" },
+  { group: "Panel", keys: "n", text: "Sort by name, or running first (until the shell restarts)" },
   { group: "Panel", keys: "tab", text: "Switch to the next bar panel" },
   { group: "Panel", keys: "shift+tab", text: "Switch to the previous bar panel" },
   { group: "Panel", keys: "X", text: "Give up on a change stuck over a minute" },
@@ -319,6 +352,7 @@ function parseVmList(raw) {
       running: item.running === true,
       dir: sanitize(item.dir, 4096),
       shares: parseShareList(item.shares),
+      sharesUnread: !!item.shares && parseShareList(item.shares).length !== item.shares.length,
       secrets: parseSecretList(item.secrets),
       forwarding: item.running === true && Array.isArray(item.forwarding) ? forwardingLanes(item.forwarding) : [],
       owner: parseVmOwner(item.owner),
@@ -489,6 +523,7 @@ function disposableRows(vms) {
     row.owner = vms[i].owner || ""
     row.runtime = vms[i].running ? "running" : "stopped"
     row.shares = (vms[i].shares || []).map(function(s) { return s.host + ":" + s.guest + (s.mode === "rw" ? ":rw" : "") }).join(" ")
+    row.sharesUnread = vms[i].sharesUnread === true
     row.secrets = vms[i].secrets || []
     row.forwarding = vms[i].running === true ? vms[i].forwarding || [] : []
     row.timing = vms[i].timing || null
@@ -568,8 +603,21 @@ function compareRows(a, b) {
   return a.name < b.name ? -1 : a.name > b.name ? 1 : 0
 }
 
-function mergeRows(rows) {
-  return (rows || []).slice().sort(compareRows)
+function compareNames(a, b) {
+  return a.name < b.name ? -1 : a.name > b.name ? 1 : a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : 0
+}
+
+function mergeRows(rows, byName) {
+  return (rows || []).slice().sort(byName ? compareNames : compareRows)
+}
+
+// Off lists only what runs: a failed VM counts as stopped here.
+function shownRows(rows, showStopped) {
+  return showStopped ? rows : rows.filter(function(r) { return r.runtime === "running" })
+}
+
+function hiddenCount(rows, showStopped) {
+  return rows.length - shownRows(rows, showStopped).length
 }
 
 function rowNames(rows) {
@@ -611,6 +659,10 @@ function statusText(row) {
   if (row.runtime === "failed") return "failed"
   if (row.runtime === "none") return "not built yet"
   return "stopped"
+}
+
+function portText(row) {
+  return row && row.kind === "permanent" && trim(row.sshPort) ? "SSH port " + trim(row.sshPort) : ""
 }
 
 function ownershipText(row) {
@@ -688,9 +740,9 @@ function rowRecord(row) {
 }
 
 // What the list draws: every row, sorted, with its derived text.
-function rowsFor(rows, hostHome) {
+function rowsFor(rows, hostHome, byName) {
   var out = []
-  var sorted = mergeRows(rows)
+  var sorted = mergeRows(rows, byName)
   for (var i = 0; i < sorted.length; i++) {
     var r = sorted[i]
     var full = {}
@@ -751,6 +803,12 @@ function menuGeometry(screenW, screenH, minW, maxW, viewNaturalH, insetX, insetY
 function bodyBudget(total, chrome) {
   if (!(total > 0)) return 0
   return Math.max(0, total - chrome)
+}
+
+// Whether the row legend may keep its lines: on a screen too short for both, it
+// goes before the list drops under what it needs, or under least.
+function legendFits(total, chrome, natural, least) {
+  return !(total > 0) || bodyBudget(total, chrome) >= Math.min(natural, least)
 }
 
 // Which item owns the keyboard, as a function of state rather than of history.
@@ -889,9 +947,10 @@ function summaryText(rows, reachable, listError, upstreamError) {
   return c.running + " of " + c.total + " running"
 }
 
-function footerText(rows) {
+function footerText(rows, hidden) {
   var c = counts(rows)
   return plural(c.total, "VM") + " · " + c.running + " running" + (c.pending > 0 ? " · " + c.pending + " pending" : "")
+    + (hidden > 0 ? " · " + hidden + " hidden" : "")
 }
 
 function startHere(state) {
@@ -906,7 +965,8 @@ function emptyText(state) {
   if (state.filtered) return "Nothing matches that filter"
   if (state.upstreamError) return state.upstreamError
   if (state.listError) return "VM list failed: " + state.listError
-  if (!state.showStopped) return "No running VMs"
+  if (!state.showStopped) return "No running VMs" + (!(state.hidden > 0) ? ""
+    : " — press z to show " + (state.hidden === 1 ? "the other one" : "all " + state.hidden))
   if (startHere(state)) return state.presets > 0
     ? "No VMs yet — press c to create one, or start from a preset"
     : "No VMs yet — press c to create one"
@@ -1232,6 +1292,44 @@ function formFromRow(row) {
     f.shares = String(row.shares || "")
     f.advanced = !!(f.sshPort || f.sshKey || f.shares)
   }
+  return f
+}
+
+// "web" gives web-2, "web-2" gives web-3: the next number no VM of that kind
+// has, or "" when that is not a name a new VM may have.
+function duplicateName(row, rows) {
+  var m = /^(.*?)(?:-([0-9]{1,15}))?$/.exec(row.name)
+  var n = m[2] ? Number(m[2]) + 1 : 2
+  while (rowByName(rows, row.kind, m[1] + "-" + n)) n++
+  return isVmName(m[1] + "-" + n, row.kind) ? m[1] + "-" + n : ""
+}
+
+// Two VMs cannot share a port: the next one no permanent VM lists.
+function duplicatePort(row, rows) {
+  if (!trim(row.sshPort)) return ""
+  var used = Object.create(null)
+  for (var i = 0; i < (rows || []).length; i++) used[trim(rows[i].sshPort)] = true
+  for (var p = Number(row.sshPort) + 1; p <= 65535; p++) if (!used[p]) return String(p)
+  return ""
+}
+
+// Whether every setting of the VM can be read and written back, so a duplicate
+// never differs from it unseen.
+function canDuplicate(row, state) {
+  if (!row || oldStyleName(row) || !row.template || row.template === "?") return false
+  if (row.kind === "permanent" && (row.ownership !== "managed" || !state.pkgScript)) return false
+  return !row.sharesUnread && (!trim(row.shares) || state.shares === true)
+}
+
+// The create form for `d`: the row's settings under a new name. No disk, no
+// secrets, no signing agents, no owner.
+function duplicateForm(row, rows) {
+  var f = formFromRow(row)
+  f.editing = false
+  delete f.baseLine
+  f.name = duplicateName(row, rows)
+  f.shares = String(row.shares || "")
+  f.sshPort = duplicatePort(row, rows)
   return f
 }
 
@@ -1757,9 +1855,8 @@ function logsArgv(name, kind) {
 // The key picked in the form may not be one ssh offers by default, so the
 // console names it: the .pub whose content matches the row's key, minus
 // ".pub". No match (or no scan yet) falls back to ssh's own identities.
-function sshArgv(port, sshKey, keys, home, name) {
-  var appId = consoleAppId("permanent", name)
-  if (!appId || !isPort(port) || trim(port) === "") return null
+function sshCommand(port, sshKey, keys, home) {
+  if (!isPort(port) || trim(port) === "") return null
   var argv = ["ssh", "-p", trim(port)]
   var want = normalizeSshKey(sshKey)
   var h = trim(home).replace(/\/+$/, "")
@@ -1771,7 +1868,20 @@ function sshArgv(port, sshKey, keys, home, name) {
     }
   }
   argv.push("dev@localhost")
-  return tui(appId, argv)
+  return argv
+}
+
+function sshArgv(port, sshKey, keys, home, name) {
+  var appId = consoleAppId("permanent", name)
+  var argv = sshCommand(port, sshKey, keys, home)
+  return appId && argv ? tui(appId, argv) : null
+}
+
+// The same command as text to paste into a shell. Copied, never run here.
+function sshCommandText(port, sshKey, keys, home) {
+  return (sshCommand(port, sshKey, keys, home) || []).map(function(part) {
+    return /^[A-Za-z0-9@%+=:,.\/_-]+$/.test(part) ? part : "'" + part.replace(/'/g, "'\\''") + "'"
+  }).join(" ")
 }
 
 function optSetArgv(pkg, name, snippet) {
@@ -1845,6 +1955,10 @@ function copyArgv(name) {
   return isListedName(name) ? ["wl-copy", "--trim-newline", "--", name] : null
 }
 
+function copyTextArgv(text) {
+  return typeof text === "string" && text ? ["wl-copy", "--trim-newline", "--", text] : null
+}
+
 // The queued commands for a submitted form: one for a disposable VM, two for
 // a new permanent one (the service row, then its line), one for an edit.
 // Null when the form is invalid or the required upstream is unavailable.
@@ -1902,14 +2016,17 @@ function actionsFor(row, state) {
     if (running) out.push(action("stop", "s", Glyph.stop, "Stop  (s)", true, free))
     else out.push(action("start", "s", Glyph.play, "Start, with the build log here  (s)", false, free))
     if (row.runtime === "stopped" && forwardingLanes(s.forwarding).length)
-      out.push(action("startForwarding", "f", Glyph.secret, "Start with signing-agent forwarding  (f)", false, free))
+      out.push(action("startForwarding", "f", Glyph.forwarding, "Start with signing-agent forwarding  (f)", false, free))
     out.push(action("logs", "l", Glyph.logs, "Follow the journal  (l)", false, true))
     if (s.secrets === true) out.push(action("secrets", "t", Glyph.secret, "Secrets  (t)", false, true))
     if (!running) out.push(action("edit", "m", Glyph.edit, "Change the template  (m)", false, free))
     out.push(action("remove", "x", Glyph.remove, "Delete, with its state  (x)", true, free))
   } else {
     var managed = row.ownership === "managed"
-    if (running && managed && trim(row.sshPort) && trim(row.sshKey) && !row.pending && !s.pendingUnsure) out.push(action("console", "enter", Glyph.console, "SSH into it  (enter)", false, true))
+    if (running && managed && trim(row.sshPort) && trim(row.sshKey) && !row.pending && !s.pendingUnsure) {
+      out.push(action("console", "enter", Glyph.console, "SSH into it  (enter)", false, true))
+      out.push(action("copySsh", "Y", Glyph.copySsh, "Copy the SSH command  (Y)", false, true))
+    }
     if (row.runtime !== "none") {
       if (running) {
         out.push(action("restart", "r", Glyph.restart, "Restart  (r)", false, free))
@@ -1922,6 +2039,7 @@ function actionsFor(row, state) {
     if (managed && s.pkgScript) out.push(action("edit", "m", Glyph.edit, "Edit its line  (m)", false, free))
     if (managed) out.push(action("remove", "x", Glyph.remove, "Remove its line from apps.nix  (x)", true, free))
   }
+  if (canDuplicate(row, s)) out.push(action("duplicate", "d", Glyph.duplicate, "New VM with the same settings  (d)", false, true))
   out.push(action("copy", "y", Glyph.copy, "Copy the name  (y)", false, true))
   return out
 }
@@ -1963,6 +2081,56 @@ function verbForKey(row, state, key) {
     if (list[i].key === key) return list[i].verb
   }
   return null
+}
+
+// The keys that work on the highlighted VM, most used first. Built from its
+// actions, so it can only name what the key would do. Nothing before a row is
+// highlighted, or while p awaits a digit: row keys do nothing then.
+var ROW_LEGEND = [
+  ["console", "console"], ["startConsole", "console"], ["start", "start"], ["stop", "stop"], ["restart", "restart"],
+  ["edit", "edit"], ["duplicate", "duplicate"], ["startForwarding", "agents"], ["secrets", "secrets"],
+  ["logs", "log"], ["remove", "delete"], ["copySsh", "copy ssh"], ["copy", "copy name"]
+]
+
+// The footer keeps room for this one, so the list stays still while the
+// highlight moves. A test holds it to be the longest.
+var WIDEST_ROW_LEGEND = "enter console   s stop   r restart   m edit   d duplicate   l log   x delete   Y copy ssh   y copy name"
+
+function rowLegend(row, state, view) {
+  if (!row || !view || !view.active || view.presetArmed) return ""
+  var out = []
+  for (var i = 0; i < ROW_LEGEND.length; i++) {
+    var a = actionFor(row, state, ROW_LEGEND[i][0])
+    // No-break spaces: a line break falls between two keys, never inside one.
+    if (a && a.enabled) out.push(a.key + "\u00a0" + ROW_LEGEND[i][1].replace(" ", "\u00a0"))
+  }
+  return out.join("   ")
+}
+
+// The footer's buttons: [{key, label}]. A click does what the key does. While p
+// awaits a digit they are the presets, so the mouse can pick one. actions is
+// listActions' answer.
+function listLegend(actions, view) {
+  var a = actions || {}
+  var v = view || {}
+  var out = []
+  function add(key, label) { out.push({ key: key, label: label }) }
+  if (v.presetArmed) {
+    for (var i = 0; i < (v.presets || []).length; i++) add(String(i + 1), v.presets[i].label)
+    add("esc", "cancel")
+    return out
+  }
+  if (a.create) add("c", "create")
+  if (a.assist) add("i", "describe")
+  if (a.presetPick) add("p", "preset")
+  if (a.apply) add("a", "apply")
+  if (v.log) add("o", "log")
+  add("v", v.overview ? "list" : "overview")
+  add("z", v.showStopped ? "running only" : "show all")
+  add("n", v.byName ? "running first" : "sort by name")
+  add("?", "keys")
+  add("esc", "close")
+  return out
 }
 
 // Keys that belong to the list rather than a row.
@@ -2013,7 +2181,7 @@ function hiddenReason(row, state, verb) {
 function footerLine(state) {
   var s = state || {}
   if (!s.upstreamOk) return s.upstreamError || "checking nixarchy…"
-  if (s.presetArmed) return presetLine(s.presets || [])
+  if (s.presetArmed) return "Start from which preset?"   // the buttons below name them
   if (s.agentNotice) return s.agentNotice
   if (s.streaming) return s.streamTitle + " …   o to watch"
   if (s.streamExit > 0) return s.streamTitle + " failed   o shows the log"
@@ -2704,6 +2872,21 @@ function staleList(flags) {
   if (f.pending) out.push("pending")
   if (f.help) out.push("help")
   return out
+}
+
+// The same in words, for the line above the footer.
+function staleText(list) {
+  var names = { vms: "disposable VMs", units: "permanent VMs", pending: "queued changes", help: "nixarchy's features" }
+  var what = (list || []).map(function(key) { return names[key] })
+  if (!what.length) return ""
+  var last = what.pop()
+  return "May be out of date: the last check" + (what.length ? "s of " + what.join(", ") + " and " : " of ") + last + " failed"
+}
+
+// An impatient second Enter, just after the agent filled the form, must not
+// create a VM nobody has looked at.
+function enterTooSoon(filledAt, now) {
+  return filledAt > 0 && now >= filledAt && now - filledAt < 700
 }
 
 // The footer while a mutation runs. The escape is only ever offered for a hold
