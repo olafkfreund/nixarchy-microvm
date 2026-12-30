@@ -225,8 +225,8 @@ is the check that keeps this paragraph honest.
   *(by hand)* `tests/model/shares.test.js` compares the two, so a change to
   upstream's list is a fixture change plus a `Model.js` change in one commit.
 - **Presets are data for `applyAgentReply` and nothing else.** *(by hand)* The
-  folder is read only by `Model.presetsArgv`, bounded (`timeout 2`, 16 KiB a
-  file, 32 examined, 9 kept), on the first open and on `u`, never on a timer.
+  folder is read only by `Model.presetNamesArgv` and then `Model.presetsArgv`,
+  bounded (`timeout 2` each, 16 KiB a file, 32 examined, 9 kept), on the first open and on `u`, never on a timer.
   A preset is parsed by `Model.parsePreset` and filled through
   `applyAgentReply`; it cannot set `startNow`, `sshKey`, `describe` or
   `editing`, and nothing in it is executed.

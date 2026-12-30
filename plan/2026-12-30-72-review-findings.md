@@ -257,7 +257,10 @@ the previous release, whose parser already accepts them.
 
 ## Deviations
 
-None yet.
+- Step 7 was done before step 6: no text in it depends on whether U2 or U3 is
+  real, and step 6 needs the owner's desktop.
+- `AGENTS.md` changed too, one sentence: its preset rule named the one function
+  that read the folder, and there are two now.
 
 ## Evidence
 
@@ -268,6 +271,7 @@ None yet.
 - 3: `node tests/run.js` → 226 passed, 5 failed before the change; 231 passed, 0 failed after. `nix flake check` → all checks passed
 - 4: `node tests/run.js` → 231 passed, 5 failed before the change; 236 passed, 0 failed after
 - 5: `node tests/run.js` → 236 passed, 1 failed before the change (B13); 237 passed, 0 failed after. `nix flake check` → all checks passed; `qmllint` → no syntax errors (behaviour in step 8)
+- 7: `nix flake check` → all checks passed (`docs-sync` included)
 
 ## Review triage
 

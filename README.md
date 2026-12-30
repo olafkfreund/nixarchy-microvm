@@ -159,8 +159,10 @@ terminal, and Ctrl-] leaves it running.
 
 Press `f` on a stopped disposable VM, choose the SSH agent, the GPG agent or
 both, then select **Start**. Use Space to toggle a focused choice and Esc to
-cancel. The active row shows the lanes reported by the host CLI. Ordinary
-starts and restarts start without forwarding.
+cancel. The active row shows the lanes reported by the host CLI. Every other
+start, restarts included, forwards nothing: the plugin turns both agents off by
+name where nixarchy would forward them by default, as it does for a
+`nixarchy-clone` VM. Use `f` if you relied on that.
 
 ### The log
 
@@ -313,7 +315,9 @@ The menu has the same `status` hook:
   base64 blob, unique share tags that never collide with the guest's own. The
   grammar is fixed, and the plugin reads back only what it writes.
 - **Shares are read-only by default.** The guest sees a share through an
-  overlay, so writes stay in the guest. `:rw` mounts the host directory
+  overlay, so writes stay in the guest, and a permanent VM's line says
+  `readOnly = true;` in so many words. On a nixarchy too old to protect shares
+  the form refuses them for permanent VMs. `:rw` mounts the host directory
   writable: the guest can then change those files, and the review says so in
   the urgent colour. Only your own typing adds `:rw`; an agent reply or a preset
   cannot. The plugin refuses, for the host side, your home directory itself,

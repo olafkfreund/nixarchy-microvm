@@ -94,7 +94,12 @@ The popup lists your VMs, running ones first. Each row shows:
 - the template, and where the VM comes from when that matters (*declared in
   your flake*, or *apps.nix, edited by hand*);
 - the state: *stopped*, *not built yet*, *pending apply*, *removed, pending
-  apply*.
+  apply*. With nixarchy.pkg installed, a permanent VM that is applied but not
+  loaded by systemd says *stopped*, and `s` starts it.
+
+A disposable VM whose name does not start with a letter was made by an older
+nixarchy. It is listed, but nixarchy accepts no other command for it than
+`nixarchy vm rm -- <name>`, so the row only offers `y` (copy the name).
 
 Buttons on the right of each row do the same as the keys. A key that does not
 apply to a row is not there, and the line above the footer says why, for
@@ -280,8 +285,9 @@ On a stopped disposable VM, press `f` and choose the host SSH or GPG agent
 for that launch. Both choices start unchecked. Select **Start** to grant
 signing access while the VM is running. The row shows active forwarding
 from the host. Use a trusted guest and stop it when the access is no longer
-needed. Ordinary starts and restarts start without forwarding. Older CLIs
-keep the ordinary start actions.
+needed. Every other start, restarts included, forwards nothing. That includes a
+`nixarchy-clone` VM, to which nixarchy itself forwards both agents by default:
+press `f` if you relied on that. Older CLIs keep the ordinary start actions.
 
 ### From a preset
 
@@ -322,7 +328,8 @@ count (`showCount`), `•` while a change waits for apply and `…` during a bui
 2. Fill in the name (lower-case letters, digits and `-`, starting with a
    letter), the template, and the rest:
    - **Start at boot**: on by default.
-   - **Memory** in MiB and **Cores**.
+   - **Memory** in MiB and **Cores**. Exactly 2048 MiB is allowed but warned
+     about, because QEMU can hang at that size; use 2047 or 2049.
    - **SSH and shares**: off by default, so the form stays short. Press Space
      to open the three fields below (it also opens on its own whenever you edit
      a VM that uses them, the agent fills one, or Enter flags an error in one):
@@ -342,7 +349,10 @@ count (`showCount`), `•` while a change waits for apply and `…` during a bui
        and `/etc` in the guest. A disposable VM takes up to four, set when you
        create it.
        The guest path must be absolute, and two shares on the same VM cannot use the
-       same guest path ("Two shares mount at <path>"). Neither side may contain
+       same guest path ("Two shares mount at <path>"). It cannot contain `+`. If
+       the form says "this nixarchy cannot protect shares; update nixarchy", your
+       nixarchy would let the guest write to a read-only share, so a permanent VM
+       cannot have one until you update. Neither side may contain
        a `.` or `..` segment — write the path you mean in full rather than
        reaching through a parent. `~/` needs a plain absolute `HOME`; if yours
        contains anything unusual, spell the host path out instead.
@@ -373,8 +383,11 @@ access back, press `m` on the VM and add `:rw` to the share; the review shows
 `m` on a permanent VM opens the same form with its values filled in (and **SSH
 and shares** already open if the VM has a port, a key or shares); Enter goes to
 the review again, which says `opt replace`, rewrites the line in place, and
-asks `Apply now?`. While that change waits for apply, the VM's SSH console is
-hidden with "apply the queued change first". `m` on a stopped disposable VM
+asks `Apply now?`. If the line changed after you opened the form, in the other
+surface or by hand, nothing is written and the form says "<name> changed since
+you opened this form: close it and edit again". While that change waits for apply, the VM's SSH console is
+hidden with "apply the queued change first". The console also needs
+nixarchy.pkg, which is what knows whether the port is applied. `m` on a stopped disposable VM
 changes its template.
 
 ### Delete
@@ -508,8 +521,9 @@ touch it. Edit or remove it in `apps.nix`.
 it where it is declared.
 
 **A field says it cannot contain a character.** Every field is checked before
-anything is written. Paths use letters, digits and `_ . / + -`; a permanent
-name is lower-case letters, digits and `-`; shares are `host:guest` pairs.
+anything is written. Paths use letters, digits and `_ . / -`, plus `+` on the
+host side; a permanent name is lower-case letters, digits and `-`, and not a
+word Nix reserves, such as `with`; shares are `host:guest` pairs.
 
 **"Busy: run demo-python — press o to watch".** Only one change runs at a
 time, across the popup and the menu, and multi-step jobs (create-and-start,
