@@ -325,6 +325,9 @@ versions. No other format changes.
 - 7: `offscreen r7` → every letter and digit and every footer button on a remote row during a local restart: the far side got only the five table commands, the restart finished; close during login, reopen, A-B-A; with the server frozen the view answered in 85 ms and a local start completed
 - 7: `offscreen r8` → a frozen host is given up on after 14.6 s, `u` gets it back
 - 7: `permanent console argv through one test server to a second, with Host localhost remapped` → exit 0, ran on the second
+- 7: `offscreen r5 and r6, one of two surfaces closed, then both` → the socket `nmv-…-1` is there after the first and gone after the second; 1 login direct, 2 through the jump (one each on the jump and the target)
+- 7: `offscreen r1, l and enter on "web" here, on boxa and on boxb` → `journalctl --user -u nixarchy-vm-web.service` and `nixarchy-vm console web`, run here, `ssh … -- boxa` and `ssh … -- boxb`; console windows `…-disposable-web`, `…-disposable-web.boxa`, `…-disposable-web.boxb`
+- 7: `node tests/run.js` → 276 passed, 0 failed; `nix flake check` → rc 0; `offscreen r1 to r8` → 90 ok, 0 bad; older checks 28 and 19 ok
 
 ## Review triage
 
@@ -338,3 +341,11 @@ versions. No other format changes.
 - codex r1 F7 the hosts file check does not prove an edit survives => fixed (step 4, on the file's bytes)
 - codex r1 F8 broken data can look like an empty host => fixed (step 3, remoteRead)
 - codex r1 F9 one command function, include limits, read counts, h in the question => fixed (steps 1, 2 and 5)
+- codex-diff r1: 7 findings
+- codex-diff r1 F1 [blocker] included files over the limit are read before being dropped => fixed (7629cf256)
+- codex-diff r1 F2 a cut-off configuration read is parsed as if complete => fixed (7629cf256)
+- codex-diff r1 F3 a failed refresh is hidden when the last good list was empty => fixed (7629cf256)
+- codex-diff r1 F4 picking a failed host again does not retry => fixed (7629cf256)
+- codex-diff r1 F5 u does not re-check a host whose nixarchy was too old => fixed (7629cf256)
+- codex-diff r1 F6 a refused assist says nothing on the surface that asked => fixed (7629cf256)
+- codex-diff r1 F7 step 7 evidence shows neither the two-surface state nor the commands for same-named VMs => fixed (plan/2026-12-30-76-remote-see-and-connect.md)
