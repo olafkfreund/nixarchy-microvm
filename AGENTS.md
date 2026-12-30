@@ -147,59 +147,51 @@ d=$(mktemp -d) && git clone -q . "$d/p" && rm -rf "$d/p/.git" && omarchy plugin 
 
 ## Retaking the captures
 
-Real captures only, and never of anything but the plugin, `demo-*` VMs, the
-host's own permanent machine and the wallpaper:
+Real captures only, taken in a throwaway sandbox desktop, never on somebody's
+own. Only the plugin, `demo-*` VMs and the invented hosts `workshop` and `attic`
+may be seen. No login, key or token goes into the sandbox, so AI assist has no
+picture.
 
-1. **Stage.** Run `docs/capture.sh --setup`. It refuses if any `demo-*` VM
-   already exists, creates `demo-shell` and `demo-python`, and saves
-   `apps.nix`, `services.nix`, `shell.json` and `omarchy-menu.jsonc` under
-   `$XDG_RUNTIME_DIR`. It writes nothing to `apps.nix`: the permanent row in
-   the captures is whatever machine the host declares. Snapshot the two
-   nixarchy files and note do-not-disturb (`omarchy-shell notifications
-   isDnd`) and the workspace on each monitor; turn do-not-disturb on
-   (`setDnd true`).
-2. **Clear the screen.** Put the monitor the popup lands on (the bar that
-   holds the widget) and the focused monitor (where the menu opens) on empty
-   workspaces with `hyprctl dispatch 'hl.dsp.focus({ workspace = "23" })'`;
-   a plain `hyprctl dispatch workspace N` is ignored by the workspace groups.
-   Park the pointer with `hl.dsp.cursor.move`, then *reopen* the surface, or
-   a hover tooltip stays in the shot.
-3. **Drive the surfaces.**
-   - Open them with IPC, and send keys with `wtype`, **only while a plugin
-     layer is up**: `wtype` types into whatever has focus. A stray Enter on
-     the list row under the cursor starts that VM in a terminal, which then
-     takes the keys; it happened once here. Right before sending, check
-     that your ai-mirror grant is held and `hyprctl layers -j` shows
-     `omarchy-keyboard-panel` or `nixarchy-microvm-menu`.
-   - Send the whole take as **one** `wtype` process under `timeout`, with
-     `-s` delays, rather than one call per key. Send `-` as `-k minus`: a
-     lone `-` makes `wtype` read standard input and hang. ai-mirror before
-     its #26 fix refuses to type into a layer-shell panel ("typing must name
-     the window"), so it can grant control but not type here.
-   - `hyprctl layers -j` says which monitor the menu chose.
-   - The owner must not be using the desktop. If a workspace changes under
-     you, stop.
-   - Take stills with `docs/capture.sh --shot NAME X,Y WxH`, cropped to the
-     card. The card is derived from the screen and the desktop text size, so
-     it has no fixed width: 456 px and 1028 px were the popup and the menu
-     measured on DP-1 at text size 12, not constants. Take a full-output shot
-     first, read the card rectangle off it, then crop; `--shot` keeps its fixed
-     geometry.
-   - Record with `wl-screenrec -g …`. It refuses a region that crosses an
-     output edge by even one pixel.
-   - The SSH key list shows the owner's public keys: clear the field before
-     a still, or crop it out.
-4. **Encode.** WebM (VP9, `-crf 40`) and MP4 (H.264, `-crf 28`). Look at
-   every still, and at a frame sheet of every video
-   (`ffmpeg -vf fps=1,scale=…,tile=…`), before committing.
-5. **Tear down.** Run `docs/capture.sh --teardown` (it stops and removes only
-   the recorded `demo-*` VMs, `demo-new` from the recording included, and
-   restores any of the four files that changed; an untouched `shell.json` is
-   left alone, since writing it blanks the bar), restore do-not-disturb and
-   the workspaces, check the bar (Verifying live, step 3), and
-   diff `apps.nix` and `services.nix` against the snapshot. `docs/img/` must
-   stay under 8 MB, and CI enforces it: it ships inside every `omarchy plugin
-   add` clone.
+1. **Create the sandbox.** Check that no VM named `shots` exists, then:
+   ```bash
+   nixarchy-vm create shots --template nixarchy-desktop
+   nixarchy-vm run --detach --no-ssh-agent --no-gpg-agent shots
+   share=~/.local/state/nixarchy/microvm/shots/share   # /mnt/host inside
+   nix build && cp -rL result "$share/plugin" && chmod -R u+w "$share/plugin"
+   cp docs/capture-stage.sh "$share/"
+   ```
+2. **Optional, saves a long download.** The sandbox sees this host's store but
+   not its records. Build the demo templates here, at the revision that
+   `nixarchy-vm` names, and hand the records over. Keep the `-o` links until you
+   are done: a store cleanup would take the running demo VMs with it.
+   ```bash
+   flake=$(grep -o 'github:olafkfreund/nixarchy/[0-9a-f]\{40\}' "$(readlink -f "$(command -v nixarchy-vm)")" | head -n 1)
+   for t in shell python node; do nix build -o "demo-$t" "$flake#microvm-$t"; done
+   nix-store --dump-db $(nix-store -qR demo-shell demo-python demo-node \
+     $(nix flake archive --json "$flake" | grep -o '/nix/store/[^"]*')) > "$share/db.dump"
+   ```
+3. **Stage it.** In `nixarchy-vm console shots`, run
+   `bash /mnt/host/capture-stage.sh` and wait for `staged`. The script says what
+   it leaves running.
+4. **Drive it, inside the sandbox.** Export `XDG_RUNTIME_DIR`,
+   `HYPRLAND_INSTANCE_SIGNATURE` and `WAYLAND_DISPLAY` first.
+   - Open a surface as in "Verifying live", step 4. Send keys with `wtype`, and
+     only while `hyprctl layers -j` shows `nixarchy-microvm-menu` or
+     `omarchy-keyboard-panel`.
+   - Park the pointer with
+     `hyprctl dispatch 'hl.dsp.cursor.move({ x = 1279, y = 700 })'`, or a hover
+     tooltip stays in the shot.
+   - Stills: `grim /mnt/host/NAME.png`, cropped to the card afterwards.
+   - Recordings: `wf-recorder -c libx264 -r 20`, built on the host and run from
+     its store path. `wl-screenrec` needs graphics hardware the sandbox lacks.
+   - It is slow: a VM inside it takes about two minutes to boot, a list on
+     `workshop` about six seconds. Wait for each step, and cut the waiting.
+   - The permanent VM is written to the sandbox's own `apps.nix`. Never apply it.
+5. **Encode** WebM (VP9, `-crf 34`) and MP4 (H.264, `-crf 24`). Look at every
+   still, and at a frame sheet of every video (`ffmpeg -vf fps=1,scale=…,tile=…`),
+   before committing. `docs/img/` must stay under 8 MB, and CI enforces it: it
+   ships inside every `omarchy plugin add` clone.
+6. **Remove** the sandbox: `nixarchy-vm stop shots`, then `nixarchy-vm rm shots`.
 
 ## Rules
 
