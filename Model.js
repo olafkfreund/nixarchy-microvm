@@ -74,7 +74,9 @@ var SHORTCUTS = [
   { group: "VM", keys: "l", text: "Follow its journal in a terminal" },
   { group: "VM", keys: "m", text: "Edit it: the template, or every field of a permanent VM" },
   { group: "VM", keys: "x", text: "Delete it (running disposable stopped first; permanent state kept)" },
+  { group: "VM", keys: "d", text: "New VM with the same settings (no disk, no secrets)" },
   { group: "VM", keys: "y", text: "Copy its name" },
+  { group: "VM", keys: "Y", text: "Copy the SSH command of a running permanent VM" },
   { group: "VM", keys: "t", text: "Its secrets: import one, or clear them (disposable)" },
 
   { group: "All VMs", keys: "c", text: "Create a new VM (opens at the name)" },
@@ -640,6 +642,10 @@ function statusText(row) {
   if (row.runtime === "failed") return "failed"
   if (row.runtime === "none") return "not built yet"
   return "stopped"
+}
+
+function portText(row) {
+  return row && row.kind === "permanent" && trim(row.sshPort) ? "SSH port " + trim(row.sshPort) : ""
 }
 
 function ownershipText(row) {
@@ -1264,6 +1270,44 @@ function formFromRow(row) {
   return f
 }
 
+// "web" gives web-2, "web-2" gives web-3: the next number no VM of that kind
+// has, or "" when that is not a name a new VM may have.
+function duplicateName(row, rows) {
+  var m = /^(.*?)(?:-([0-9]{1,6}))?$/.exec(row.name)
+  var n = m[2] ? Number(m[2]) + 1 : 2
+  while (rowByName(rows, row.kind, m[1] + "-" + n)) n++
+  return isVmName(m[1] + "-" + n, row.kind) ? m[1] + "-" + n : ""
+}
+
+// Two VMs cannot share a port: the next one no permanent VM lists.
+function duplicatePort(row, rows) {
+  if (!trim(row.sshPort)) return ""
+  var used = Object.create(null)
+  for (var i = 0; i < (rows || []).length; i++) used[trim(rows[i].sshPort)] = true
+  for (var p = Number(row.sshPort) + 1; p <= 65535; p++) if (!used[p]) return String(p)
+  return ""
+}
+
+// Whether every setting of the VM can be read and written back, so a duplicate
+// never differs from it unseen.
+function canDuplicate(row, state) {
+  if (!row || oldStyleName(row) || !row.template || row.template === "?") return false
+  if (row.kind === "permanent" && (row.ownership !== "managed" || !state.pkgScript)) return false
+  return !trim(row.shares) || state.shares === true
+}
+
+// The create form for `d`: the row's settings under a new name. No disk, no
+// secrets, no signing agents, no owner.
+function duplicateForm(row, rows) {
+  var f = formFromRow(row)
+  f.editing = false
+  delete f.baseLine
+  f.name = duplicateName(row, rows)
+  f.shares = String(row.shares || "")
+  f.sshPort = duplicatePort(row, rows)
+  return f
+}
+
 // Why an open edit may no longer be written, or "": it replaces the whole line,
 // so the line must still be the exact one the form was opened on.
 function editConflict(form, rows) {
@@ -1786,9 +1830,8 @@ function logsArgv(name, kind) {
 // The key picked in the form may not be one ssh offers by default, so the
 // console names it: the .pub whose content matches the row's key, minus
 // ".pub". No match (or no scan yet) falls back to ssh's own identities.
-function sshArgv(port, sshKey, keys, home, name) {
-  var appId = consoleAppId("permanent", name)
-  if (!appId || !isPort(port) || trim(port) === "") return null
+function sshCommand(port, sshKey, keys, home) {
+  if (!isPort(port) || trim(port) === "") return null
   var argv = ["ssh", "-p", trim(port)]
   var want = normalizeSshKey(sshKey)
   var h = trim(home).replace(/\/+$/, "")
@@ -1800,7 +1843,20 @@ function sshArgv(port, sshKey, keys, home, name) {
     }
   }
   argv.push("dev@localhost")
-  return tui(appId, argv)
+  return argv
+}
+
+function sshArgv(port, sshKey, keys, home, name) {
+  var appId = consoleAppId("permanent", name)
+  var argv = sshCommand(port, sshKey, keys, home)
+  return appId && argv ? tui(appId, argv) : null
+}
+
+// The same command as text to paste into a shell. Copied, never run here.
+function sshCommandText(port, sshKey, keys, home) {
+  return (sshCommand(port, sshKey, keys, home) || []).map(function(part) {
+    return /^[A-Za-z0-9@%+=:,.\/_-]+$/.test(part) ? part : "'" + part.replace(/'/g, "'\\''") + "'"
+  }).join(" ")
 }
 
 function optSetArgv(pkg, name, snippet) {
@@ -1874,6 +1930,10 @@ function copyArgv(name) {
   return isListedName(name) ? ["wl-copy", "--trim-newline", "--", name] : null
 }
 
+function copyTextArgv(text) {
+  return typeof text === "string" && text ? ["wl-copy", "--trim-newline", "--", text] : null
+}
+
 // The queued commands for a submitted form: one for a disposable VM, two for
 // a new permanent one (the service row, then its line), one for an edit.
 // Null when the form is invalid or the required upstream is unavailable.
@@ -1938,7 +1998,10 @@ function actionsFor(row, state) {
     out.push(action("remove", "x", Glyph.remove, "Delete, with its state  (x)", true, free))
   } else {
     var managed = row.ownership === "managed"
-    if (running && managed && trim(row.sshPort) && trim(row.sshKey) && !row.pending && !s.pendingUnsure) out.push(action("console", "enter", Glyph.console, "SSH into it  (enter)", false, true))
+    if (running && managed && trim(row.sshPort) && trim(row.sshKey) && !row.pending && !s.pendingUnsure) {
+      out.push(action("console", "enter", Glyph.console, "SSH into it  (enter)", false, true))
+      out.push(action("copySsh", "Y", Glyph.copySsh, "Copy the SSH command  (Y)", false, true))
+    }
     if (row.runtime !== "none") {
       if (running) {
         out.push(action("restart", "r", Glyph.restart, "Restart  (r)", false, free))
@@ -1951,6 +2014,7 @@ function actionsFor(row, state) {
     if (managed && s.pkgScript) out.push(action("edit", "m", Glyph.edit, "Edit its line  (m)", false, free))
     if (managed) out.push(action("remove", "x", Glyph.remove, "Remove its line from apps.nix  (x)", true, free))
   }
+  if (canDuplicate(row, s)) out.push(action("duplicate", "d", Glyph.duplicate, "New VM with the same settings  (d)", false, true))
   out.push(action("copy", "y", Glyph.copy, "Copy the name  (y)", false, true))
   return out
 }
