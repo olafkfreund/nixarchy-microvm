@@ -7,10 +7,10 @@ baseurl: "/nixarchy-microvm"
 # _includes/logo.html and assets/style.css are the whole site, so what builds
 # on GitHub Pages is exactly what is in this directory.
 
-# capture.sh retakes the screenshots; upstream.md is a tracking note for the
+# capture-stage.sh stages the screenshots; upstream.md is a tracking note for the
 # repository, not a page.
 exclude:
-  - capture.sh
+  - capture-stage.sh
   - upstream.md
 
 # The manual is one page, docs/usage.md. The sidebar lists its sections, in
@@ -25,6 +25,7 @@ nav:
   - { path: /usage/#the-bar-popup,              title: The bar popup }
   - { path: /usage/#the-menu,                   title: The menu }
   - { path: /usage/#everyday-tasks,             title: Everyday tasks }
+  - { path: /usage/#vms-on-another-host,        title: Your other machines }
   - { path: /usage/#ai-assist,                  title: AI assist }
   - { path: /usage/#settings,                   title: Settings }
   - { path: /usage/#troubleshooting,            title: Troubleshooting }

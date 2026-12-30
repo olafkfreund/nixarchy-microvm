@@ -6,13 +6,14 @@ layout: home
 NixOS MicroVMs for the [Omarchy](https://omarchy.org) shell on
 [nixarchy](https://olafkfreund.github.io/nixarchy/). Both kinds of VM nixarchy
 has, in one list on the bar and behind a key, and a new one is a form away.
+New in 1.1: the VMs on your other machines, in the same list.
 
 <figure class="shot">
-  <video controls autoplay muted loop playsinline preload="metadata" aria-label="Recording of starting a disposable VM from the bar popup, its build streaming into the panel">
+  <video controls autoplay muted loop playsinline preload="metadata" aria-label="Recording of starting a disposable VM from the bar popup, its output in the panel">
     <source src="img/rec-start.webm" type="video/webm">
     <source src="img/rec-start.mp4" type="video/mp4">
   </video>
-  <figcaption>A VM started from the bar with <kbd>s</kbd>. Its first build streams into the panel, and it ends up running in the background, ready for its console.</figcaption>
+  <figcaption>A VM started from the bar with <kbd>s</kbd>. The panel follows the command, and the VM ends up running in the background, ready for its console.</figcaption>
 </figure>
 
 ## Who it is for
@@ -60,9 +61,15 @@ template and its state: *stopped*, *not built yet*, *pending apply*, or
 *failed*.
 
 <figure class="shot">
-  <img src="img/popup.png" alt="The bar popup listing three disposable VMs, one of them running" loading="lazy">
-  <figcaption>The popup under the glyph: one VM running, two stopped. The buttons on each row are exactly the keys that apply to it: console and stop for the running one, start and edit for the others.</figcaption>
+  <img src="img/popup.png" alt="The bar popup listing two disposable VMs, one of them running and highlighted, with its keys under the list" loading="lazy">
+  <figcaption>The popup under the glyph: one VM running, one stopped. The buttons on each row are what applies to it, and the line under the list names the keys for the row you are on.</figcaption>
 </figure>
+
+**Mouse or keys.** Every step has a button: a new VM, each step of the form, the
+review, the log. The line under the list names the keys for the highlighted VM, so
+you can pick them up as you go. <kbd>z</kbd> hides stopped VMs and <kbd>n</kbd>
+sorts by name. <kbd>Shift</kbd>+<kbd>Y</kbd> copies the SSH command of a running
+permanent VM that has a port and a key.
 
 **One change at a time.** While a VM starts, stops, or is created or deleted,
 every other change is refused, from the popup and the menu alike. Deleting
@@ -70,8 +77,8 @@ asks first, and <kbd>enter</kbd> alone answers Cancel.
 
 <div class="shot-pair">
 <figure class="shot">
-  <img src="img/busy.png" alt="A second start refused with the message: Busy, run demo-python, press o to watch" loading="lazy">
-  <figcaption>A second start while one is building is refused and says which job holds the lock. The change buttons dim; console and copy stay live.</figcaption>
+  <img src="img/busy.png" alt="A start refused with the message: Busy, stopping demo-python, wait for it to finish" loading="lazy">
+  <figcaption>A start while another VM is stopping is refused, and says which job is running. The change buttons dim; log and copy stay live.</figcaption>
 </figure>
 <figure class="shot">
   <img src="img/delete-confirm.png" alt="The delete dialog naming the VM's state directory, with Cancel focused" loading="lazy">
@@ -84,28 +91,29 @@ console in a terminal. <kbd>Ctrl</kbd>+<kbd>]</kbd> leaves it, and the VM
 keeps running.
 
 <figure class="shot">
-  <img src="img/console.png" alt="A terminal attached to the demo-shell VM's console, showing NixOS 26.11, one core and 460 MiB of memory" loading="lazy">
-  <figcaption>Inside the guest: a NixOS shell that booted from your own <code>/nix/store</code>.</figcaption>
+  <img src="img/console.png" alt="A terminal attached to the demo-shell VM's console, showing NixOS 27.05, one core and 456 MiB of memory" loading="lazy">
+  <figcaption>Inside the guest: a NixOS shell that booted from the host's own <code>/nix/store</code>.</figcaption>
 </figure>
 
 **A form for either kind.** Flip the kind with <kbd>space</kbd>. A disposable
 VM is a name, a template, and a **Start it now** switch (on by default). A
 permanent one adds autostart, memory and cores, with an **SSH and shares**
-switch for the SSH port, an SSH key picked from `~/.ssh`, and shares. A mistake
+switch for the SSH port, an SSH key picked from `~/.ssh`, and shares, which are
+read-only unless you add `:rw`. A mistake
 is flagged under the field before anything is written.
 
 <figure class="shot">
-  <video controls muted loop playsinline preload="none" poster="img/popup.png" aria-label="Recording of creating a disposable VM from the bar popup: a name, a template picked from the list, enter">
+  <video controls muted loop playsinline preload="none" poster="img/popup.png" aria-label="Recording of creating a disposable VM from the bar popup: a name, a template found by typing two letters, and its start in the panel">
     <source src="img/rec-create.webm" type="video/webm">
     <source src="img/rec-create.mp4" type="video/mp4">
   </video>
-  <figcaption>A disposable VM from the keyboard: <kbd>c</kbd>, a name, <kbd>↓</kbd> into the templates and their notes, <kbd>enter</kbd>. It is in the list a moment later.</figcaption>
+  <figcaption>A disposable VM from the keyboard: <kbd>c</kbd>, a name, two letters of a template, <kbd>↓</kbd> and <kbd>enter</kbd> to pick it, and it is created and started.</figcaption>
 </figure>
 
 <div class="shot-pair">
 <figure class="shot">
   <img src="img/form-permanent.png" alt="The create form with the kind set to permanent" loading="lazy">
-  <figcaption>The permanent half of the form. <kbd>tab</kbd> moves between fields; <kbd>↓</kbd> on the template or the key opens a list.</figcaption>
+  <figcaption>The permanent half of the form. <kbd>tab</kbd> moves between fields; <kbd>↓</kbd> on the template or the key opens a list; the buttons do the same with the mouse.</figcaption>
 </figure>
 <figure class="shot">
   <img src="img/review.png" alt="The review screen showing the exact apps.nix line" loading="lazy">
@@ -121,17 +129,23 @@ is flagged under the field before anything is written.
   <figcaption>The whole path: <kbd>space</kbd> flips the kind, the fields are filled in, <kbd>enter</kbd> shows the review, and <kbd>enter</kbd> again writes the line. The VM is <em>pending apply</em> until you run <kbd>a</kbd>.</figcaption>
 </figure>
 
+**Your signing agents stay yours.** A disposable VM gets your SSH or GPG agent
+only when you pick it with <kbd>f</kbd>, and only for that start.
+
+**Another one like it.** <kbd>d</kbd> opens the form with an existing VM's
+settings filled in. Its disk, secrets and signing agents are not copied.
+
+<figure class="shot">
+  <img src="img/duplicate.png" alt="The create form titled New VM, like demo-python, with the name demo-python-2 and the python template filled in" loading="lazy">
+  <figcaption>A second VM like <code>demo-python</code>: the name is suggested, everything can still be changed.</figcaption>
+</figure>
+
 **Describe it instead.** With `claude` as your default agent, <kbd>i</kbd>
 opens the form on a sentence. The agent proposes the kind, the name, the template and the
 numbers; the form validates them as if you had typed them, and you confirm.
 
-<figure class="shot">
-  <video controls muted loop playsinline preload="none" poster="img/assist.png" aria-label="Recording of describing a VM in one sentence and the agent filling the form, then the review">
-    <source src="img/rec-assist.webm" type="video/webm">
-    <source src="img/rec-assist.mp4" type="video/mp4">
-  </video>
-  <figcaption>"A python box called demo-ai with 4 GB and 2 cores that boots with the host, my ~/src shared." A few seconds later the form is permanent, python, 4096 MiB and 2 cores, with the agent's reasoning under the field. It runs with no tools, so it can't read your files or run anything, and the review still waits for you.</figcaption>
-</figure>
+The call runs with no tools, so it can't read your files or run anything, and a
+permanent VM still waits at the review.
 
 **There are two ways in.** Click the glyph for the popup, or press
 <kbd>Super</kbd>+<kbd>Alt</kbd>+<kbd>V</kbd> (or pick **MicroVMs** in the
@@ -140,8 +154,38 @@ until you are done.
 
 <figure class="shot">
   <img src="img/menu.png" alt="The menu" loading="lazy">
-  <figcaption>The menu: the same list, form and log, drawn larger. Here, two disposable VMs run next to a permanent one written moments ago and waiting for <kbd>a</kbd> to apply it.</figcaption>
+  <figcaption>The menu: the same list, form and log, drawn larger. Here, a running VM and a stopped one next to a permanent VM written moments ago and waiting for <kbd>a</kbd> to apply it.</figcaption>
 </figure>
+
+### Your other machines
+
+Press <kbd>h</kbd>, turn on a host from your `~/.ssh/config` with
+<kbd>space</kbd>, and press <kbd>enter</kbd>: the same list shows that machine's
+VMs. Open a console there, follow a log, copy a name.
+**Looking only:** nothing on another machine can be created, started, stopped or
+deleted from here.
+
+<figure class="shot">
+  <video controls muted loop playsinline preload="none" poster="img/remote.png" aria-label="Recording of turning on the host workshop, seeing its two VMs, and opening a console in one of them">
+    <source src="img/rec-remote.webm" type="video/webm">
+    <source src="img/rec-remote.mp4" type="video/mp4">
+  </video>
+  <figcaption><kbd>h</kbd>, <kbd>space</kbd> to turn <em>workshop</em> on, <kbd>enter</kbd> to show it, and <kbd>enter</kbd> on a VM for its console. The waiting is cut.</figcaption>
+</figure>
+
+<div class="shot-pair">
+<figure class="shot">
+  <img src="img/hosts.png" alt="The host list: this machine shown, attic off, workshop on" loading="lazy">
+  <figcaption>Only a host that is on, and that you picked, is contacted, and the list is read only while the panel is open.</figcaption>
+</figure>
+<figure class="shot">
+  <img src="img/remote.png" alt="The list titled MicroVMs on workshop, with demo-build running and demo-web stopped" loading="lazy">
+  <figcaption>The title names the host. The buttons that would change something are gone.</figcaption>
+</figure>
+</div>
+
+It uses your own `ssh`, never forwards your agent, and insists on a host key you
+already saved. [Host keys](usage/#host-keys) in the manual shows how.
 
 ## How it works
 
@@ -200,7 +244,10 @@ until you are done.
    again writes it and offers to apply now (or <kbd>a</kbd> later opens
    `nixarchy-apply`).
 4. <kbd>i</kbd>, a sentence, <kbd>enter</kbd>: the agent fills the form.
-5. <kbd>?</kbd> lists every key. <kbd>esc</kbd> closes.
+5. <kbd>d</kbd> on a VM: the form again, filled in like that one.
+6. <kbd>h</kbd>, a host, <kbd>space</kbd>, <kbd>enter</kbd>: the VMs on another
+   machine. <kbd>h</kbd>, <kbd>enter</kbd> on *This machine* brings you back.
+7. <kbd>?</kbd> lists every key. <kbd>esc</kbd> closes.
 
 ## Set it up
 
@@ -248,7 +295,7 @@ troubleshooting and removal. The source is at
 
 ---
 
-*Every image on this page is the real plugin on a real machine, driven from the
-keyboard. It was captured with throwaway `demo-*` disposable VMs, which were
-removed afterwards; the permanent VM in the list is the machine that host
-declares. The machine's own configuration was not changed.*
+*Every image on this page is the real plugin, driven with its keys on a stock
+nixarchy desktop that was itself a throwaway VM. The `demo-*` VMs ran inside it,
+and `workshop` is a second user there behind its own ssh server. Waiting is cut
+from the recordings.*

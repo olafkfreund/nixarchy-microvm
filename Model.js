@@ -2200,7 +2200,7 @@ function remoteProblem(code, stderr, host) {
   if (code === 124) why = "It did not answer in time"
   else if (code === 127) why = "nixarchy is not installed there, or not on PATH"
   else if (/REMOTE HOST IDENTIFICATION HAS CHANGED/.test(text)) why = "Its host key has changed; find out why before you connect"
-  else if (/host key is known for|Host key verification failed/.test(text)) why = "Its host key is not known here; run ssh " + host + " in a terminal to check its key"
+  else if (/host key is known for|Host key verification failed/.test(text)) why = "Its host key is not saved on this machine; see Host keys in the guide"
   else if (/Permission denied/.test(text)) why = "It refused the login; try ssh " + host + " in a terminal"
   else if (/Could not resolve hostname|Connection refused|No route to host|Network is unreachable|timed out/.test(text)) why = "Cannot reach it; is it on, and is its address right?"
   else why = lines.length && !/UNKNOWN port 65535/.test(text) ? lines[lines.length - 1] : "The connection was lost"

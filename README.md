@@ -27,7 +27,7 @@ in two forms:
 Both share one state, so a job started in one is visible, and locked, in the
 other.
 
-[![The menu: two running disposable VMs and a permanent VM pending apply, in one list](docs/img/menu.png)](https://olafkfreund.github.io/nixarchy-microvm/)
+[![The menu: a running and a stopped disposable VM and a permanent VM pending apply, in one list](docs/img/menu.png)](https://olafkfreund.github.io/nixarchy-microvm/)
 
 The showcase, with real captures and recordings, is at
 [olafkfreund.github.io/nixarchy-microvm](https://olafkfreund.github.io/nixarchy-microvm/).
@@ -208,7 +208,8 @@ starts on this machine, and the bar icon counts this machine's VMs only.
   names. Every key that would change something says so and does nothing.
 - It uses your own `ssh` and its configuration, and never asks for anything:
   the login must work without a password prompt, and the host key must already
-  be known. Run `ssh HOST` once in a terminal to see to both.
+  be saved. [Host keys](docs/usage.md#host-keys) in the guide shows how, also
+  when your SSH configuration throws keys away.
 - Your SSH agent and ports are never forwarded to the host, whatever your
   configuration says.
 - The host needs nixarchy, and `sh` or `bash` as your login shell there.
