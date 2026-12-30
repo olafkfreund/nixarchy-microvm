@@ -288,6 +288,11 @@ FocusScope {
     setMode("review")
   }
 
+  function backToForm() {
+    setMode("form")
+    Qt.callLater(createForm.focusCurrent)
+  }
+
   // j/k and the arrows in the review: one line, kept inside the content.
   function scrollReview(dir) {
     var line = Math.ceil(root.fontSize.caption * 1.4)
@@ -450,7 +455,11 @@ FocusScope {
 
   function cycleSecretSource(delta) {
     var list = Model.SECRET_SOURCES
-    root.secretSource = list[(list.indexOf(root.secretSource) + delta + list.length) % list.length]
+    setSecretSource(list[(list.indexOf(root.secretSource) + delta + list.length) % list.length])
+  }
+
+  function setSecretSource(source) {
+    root.secretSource = source
     if (root.secretSource === "typed") secretRef.text = ""
     root.secretProblem = ""
   }
@@ -875,8 +884,9 @@ FocusScope {
               // afterwards: the agent's proposal should show its errors
               // immediately rather than waiting for the user to touch a field.
               createForm.begin()
-              // begin() goes to field 0, which is the preset row when presets exist.
-              createForm.fieldIndex = Model.fieldIndexOf(createForm.fields, "describe")
+              // To the name: Enter there creates, so it waits a moment first.
+              createForm.fieldIndex = Model.fieldIndexOf(createForm.fields, "name")
+              createForm.filledAt = Date.now()
               createForm.attempted = true
             }
           }
@@ -891,7 +901,7 @@ FocusScope {
           implicitHeight: reviewColumn.implicitHeight + reviewFooter.implicitHeight + Style.spacing.md
 
           Keys.onPressed: function(event) {
-            if (event.key === Qt.Key_Escape) { root.setMode("form"); Qt.callLater(createForm.focusCurrent); event.accepted = true }
+            if (event.key === Qt.Key_Escape) { root.backToForm(); event.accepted = true }
             else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) { if (!event.isAutoRepeat) root.submitForm(root.reviewForm); event.accepted = true }
             else if (event.key === Qt.Key_J || event.key === Qt.Key_Down) { root.scrollReview(1); event.accepted = true }
             else if (event.key === Qt.Key_K || event.key === Qt.Key_Up) { root.scrollReview(-1); event.accepted = true }
@@ -995,17 +1005,19 @@ FocusScope {
             }
           }
 
-          Text {
+          StepBar {
             id: reviewFooter
             anchors.bottom: parent.bottom
             width: parent.width
-            horizontalAlignment: Text.AlignRight
-            text: "enter write it   esc back to the form"
+            foreground: root.foreground
+            dim: root.dim
+            fontFamily: root.fontFamily
+            fontSize: root.fontSize.caption
+            widestHint: "enter write it   esc back to the form   ↓ more"
+            hint: "enter write it   esc back to the form"
               + (reviewScroll.contentY + reviewScroll.height < reviewScroll.contentHeight ? "   ↓ more" : "")
-            textFormat: Text.PlainText
-            color: root.dim
-            font.family: root.fontFamily
-            font.pixelSize: root.fontSize.caption
+            actions: [{ text: "Back", run: function() { root.backToForm() } },
+                      { text: "Write it", enabled: root.reviewArgvs.length > 0, run: function() { root.submitForm(root.reviewForm) } }]
           }
         }
 
@@ -1128,7 +1140,7 @@ FocusScope {
             Item {
               id: secretSourceItem
               width: parent.width
-              height: sourceText.implicitHeight
+              height: sourceRow.implicitHeight
               Keys.onPressed: function(event) {
                 if (root.secretsNav(event, secretSourceItem)) { event.accepted = true; return }
                 if (event.key === Qt.Key_Space || event.key === Qt.Key_Right) { root.cycleSecretSource(1); event.accepted = true }
@@ -1136,18 +1148,40 @@ FocusScope {
                 else if (event.text === "C") { root.askClearSecrets(); event.accepted = true }
               }
 
-              Text {
-                id: sourceText
+              Flow {
+                id: sourceRow
                 width: parent.width
-                text: (secretSourceItem.activeFocus ? "› " : "  ") + "Source:   "
-                  + (root.secretSource === "op" ? "[1Password]" : "1Password") + "   "
-                  + (root.secretSource === "agenix" ? "[a file]" : "a file") + "   "
-                  + (root.secretSource === "typed" ? "[typed in a terminal]" : "typed in a terminal")
-                textFormat: Text.PlainText
-                color: secretSourceItem.activeFocus ? Commons.Color.accent : root.foreground
-                font.family: root.fontFamily
-                font.pixelSize: root.fontSize.caption
-                elide: Text.ElideRight
+                spacing: Style.spacing.xl
+
+                Text {
+                  text: (secretSourceItem.activeFocus ? "› " : "  ") + "Source:"
+                  textFormat: Text.PlainText
+                  color: secretSourceItem.activeFocus ? Commons.Color.accent : root.foreground
+                  font.family: root.fontFamily
+                  font.pixelSize: root.fontSize.caption
+                }
+
+                Repeater {
+                  model: Model.SECRET_SOURCES
+
+                  delegate: Text {
+                    required property string modelData
+                    readonly property string label: modelData === "op" ? "1Password" : modelData === "agenix" ? "a file" : "typed in a terminal"
+                    text: root.secretSource === modelData ? "[" + label + "]" : label
+                    textFormat: Text.PlainText
+                    color: secretSourceItem.activeFocus ? Commons.Color.accent : root.foreground
+                    font.family: root.fontFamily
+                    font.pixelSize: root.fontSize.caption
+
+                    MouseArea {
+                      anchors.centerIn: parent
+                      width: parent.width + Style.spacing.md
+                      height: Math.max(parent.height, Style.space(22))
+                      cursorShape: Qt.PointingHandCursor
+                      onClicked: { root.setSecretSource(parent.modelData); secretSourceItem.forceActiveFocus() }
+                    }
+                  }
+                }
               }
             }
 
@@ -1204,17 +1238,18 @@ FocusScope {
             }
           }
 
-          Text {
+          StepBar {
             id: secretsFooter
             anchors.bottom: parent.bottom
             width: parent.width
-            horizontalAlignment: Text.AlignRight
-            text: "space source   tab next   enter import   C clear all   esc back"
-            textFormat: Text.PlainText
-            color: root.dim
-            font.family: root.fontFamily
-            font.pixelSize: root.fontSize.caption
-            elide: Text.ElideLeft
+            foreground: root.foreground
+            dim: root.dim
+            fontFamily: root.fontFamily
+            fontSize: root.fontSize.caption
+            hint: "space source   tab next   enter import   C clear all   esc back"
+            actions: [{ text: "Clear all", run: function() { root.askClearSecrets() } },
+                      { text: "Back", run: function() { root.setMode("list") } },
+                      { text: "Import", run: function() { root.submitSecret() } }]
           }
         }
 
@@ -1305,7 +1340,7 @@ FocusScope {
       Column {
         id: footerBlock
         anchors { bottom: parent.bottom; left: parent.left; right: parent.right }
-        spacing: Style.spacing.panelGap
+        spacing: Style.spacing.md
 
         // ------------------------------------------------------------ footer
         //
@@ -1405,7 +1440,10 @@ FocusScope {
         // has something to say.
         Text {
           width: parent.width
-          visible: text !== "" && MicrovmState.lastError === "" && root.mode === "list"
+          // One line is kept even when empty, so moving the highlight past a row
+          // with a reason does not resize the card.
+          height: Math.max(implicitHeight, Math.ceil(root.fontSize.caption * 1.5))
+          visible: MicrovmState.lastError === "" && root.mode === "list" && (text !== "" || root.rows.length > 0)
           text: Model.footerLine({
             upstreamOk: root.features.upstreamOk, upstreamError: MicrovmState.upstreamError,
             presetArmed: root.presetArmed, agentNotice: root.agentNotice,
@@ -1472,7 +1510,8 @@ FocusScope {
 
         // The general keys, as buttons. The form, review and log have their own.
         Flow {
-          width: parent.width
+          x: -Style.spacing.sm   // the first label under the text above
+          width: parent.width + Style.spacing.sm
           visible: root.mode === "list"
           spacing: Style.spacing.xs
 

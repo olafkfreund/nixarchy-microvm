@@ -124,15 +124,17 @@ FocusScope {
       }
     }
 
-    Text {
+    StepBar {
       id: hint
       width: parent.width
-      horizontalAlignment: Text.AlignRight
-      text: (root.follow ? "following   " : "G follow   ") + "j k scroll   esc back" + (root.running ? " (keeps running)" : "")
-      textFormat: Text.PlainText
-      color: root.dim
-      font.family: root.fontFamily
-      font.pixelSize: root.fontSize.caption
+      foreground: root.foreground
+      dim: root.dim
+      fontFamily: root.fontFamily
+      fontSize: root.fontSize.caption
+      widestHint: "G follow   j k scroll   esc back (keeps running)"
+      hint: (root.follow ? "following   " : "G follow   ") + "j k scroll   esc back" + (root.running ? " (keeps running)" : "")
+      actions: [{ text: "Follow", enabled: !root.follow, run: function() { root.toEnd() } },
+                { text: "Back", run: function() { root.backRequested() } }]
     }
   }
 }

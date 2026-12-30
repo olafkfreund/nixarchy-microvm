@@ -26,6 +26,7 @@
         ./CreateForm.qml
         ./LogView.qml
         ./ShortcutSheet.qml
+        ./StepBar.qml
         ./microvm-binds.lua
       ];
 

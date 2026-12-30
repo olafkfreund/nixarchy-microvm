@@ -86,6 +86,9 @@ FocusScope {
   readonly property var templateChoices: Model.templatesMatching(templates, form.template, form.kind).slice(0, 6)
   readonly property string hiddenError: Model.hiddenFieldError(root.fields, root.check.errors)
   readonly property var keyChoices: Model.keysMatching(sshKeys, form.sshKey).slice(0, 6)
+  readonly property string submitWord: form.kind === "permanent" ? "Review" : (form.editing ? "Save" : "Create")
+  // When an agent's reply was filled in; Enter waits a moment after it.
+  property double filledAt: 0
   // The VM a duplicate was started from, for the heading.
   property string likeName: ""
   readonly property string title: form.editing ? "Edit " + form.name : "New VM" + (likeName ? ", like " + likeName : "")
@@ -137,6 +140,7 @@ FocusScope {
     root.touched = ({})
     root.attempted = false
     root.listIndex = -1
+    root.filledAt = 0
     root.fieldIndex = 0
     Qt.callLater(root.focusCurrent)
   }
@@ -292,6 +296,7 @@ FocusScope {
     }
     if (key === Qt.Key_Return || key === Qt.Key_Enter) {
       if (event.isAutoRepeat) return true   // held since it closed the help sheet, say
+      if (Model.enterTooSoon(root.filledAt, Date.now())) return true
       if (hasList && root.listIndex >= 0) { pick(root.listIndex); return true }
       if (root.current && root.current.key === "describe") {
         if (!root.thinking) root.describeRequested(String(root.form.describe || ""))
@@ -415,7 +420,7 @@ FocusScope {
               // Selects, and only selects. It used to call activate() too, so
               // clicking the Kind row to look at it flipped the form between
               // disposable and permanent and changed the whole field set.
-              // Space or enter changes a value; a click never does.
+              // Only space, or a click on the mark itself, changes a value.
               onClicked: root.moveFieldTo(fieldItem.index)
             }
 
@@ -442,6 +447,14 @@ FocusScope {
                     ? Commons.Color.accent : root.dim
                   font.family: root.fontFamily
                   font.pixelSize: root.fontSize.body
+
+                  MouseArea {
+                    anchors.centerIn: parent
+                    width: Math.max(parent.width, Style.space(22))
+                    height: Math.max(parent.height, Style.space(22))
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: { root.moveFieldTo(fieldItem.index); root.activate() }
+                  }
                 }
 
                 Text {
@@ -469,15 +482,26 @@ FocusScope {
                 elide: Text.ElideRight
               }
 
-              Text {
-                visible: fieldItem.modelData.widget === "preset" && text !== ""
+              Flow {
+                visible: fieldItem.modelData.widget === "preset" && root.presets.length > 0
                 width: parent.width
-                text: Model.presetLine(root.presets)
-                textFormat: Text.PlainText
-                color: root.dim
-                font.family: root.fontFamily
-                font.pixelSize: root.fontSize.caption
-                wrapMode: Text.WordWrap
+                spacing: Style.spacing.xs
+
+                Repeater {
+                  model: fieldItem.modelData.widget === "preset" ? root.presets.length : 0
+
+                  delegate: Button {
+                    required property int index
+                    width: Math.min(implicitWidth, body.width)
+                    text: (index + 1) + " " + (root.presets[index] ? root.presets[index].label : "")
+                    foreground: root.dim
+                    fontFamily: root.fontFamily
+                    fontSize: root.fontSize.caption
+                    horizontalPadding: Style.spacing.sm
+                    verticalPadding: Style.spacing.xxs
+                    onClicked: root.pickPreset(index)
+                  }
+                }
               }
 
               Text {
@@ -516,7 +540,9 @@ FocusScope {
                 id: input
                 visible: fieldItem.takesText
                 width: parent.width
-                enabled: !fieldItem.inert
+                // Not disabled: enabling it again would take the focus back
+                // from the name once the reply is in.
+                readOnly: fieldItem.inert
                 foreground: fieldItem.inert ? root.dim : root.foreground
                 font.family: root.fontFamily
                 font.pixelSize: root.fontSize.caption
@@ -611,14 +637,18 @@ FocusScope {
       }
     }
 
-    Text {
+    StepBar {
       id: hints
       width: parent.width
-      horizontalAlignment: Text.AlignRight
-      text: {
+      foreground: root.foreground
+      dim: root.dim
+      fontFamily: root.fontFamily
+      fontSize: root.fontSize.caption
+      widestHint: "tab/↓ next   space toggle   enter review   esc cancel"
+      hint: {
         var f = root.current
         var move = "tab/↓ next   "
-        var go = root.form.kind === "permanent" ? "enter review" : (root.form.editing ? "enter save" : "enter create")
+        var go = "enter " + root.submitWord.toLowerCase()
         if (!f) return ""
         if (f.widget === "preset") return "1-9 pick   tab next   esc cancel"
         if (f.key === "describe") return "enter ask the agent   tab skip   esc cancel"
@@ -627,10 +657,12 @@ FocusScope {
         if (f.widget === "kind") return move + "space flip   esc cancel"
         return move + go + "   esc cancel"
       }
-      textFormat: Text.PlainText
-      color: root.dim
-      font.family: root.fontFamily
-      font.pixelSize: root.fontSize.caption
+      actions: (root.fields.some(function(f) { return f.key === "describe" }) ? [root.thinking
+          ? { text: "Stop asking", run: function() { root.cancelAgentRequested() } }
+          : { text: "Ask the agent", enabled: String(root.form.describe || "").trim() !== "",
+              run: function() { root.describeRequested(String(root.form.describe)) } }] : [])
+        .concat([{ text: "Cancel", run: function() { root.canceled() } },
+                 { text: root.submitWord, run: function() { root.submit() } }])
     }
   }
 }

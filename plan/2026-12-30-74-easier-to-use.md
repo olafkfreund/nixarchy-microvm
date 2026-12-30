@@ -268,6 +268,11 @@ reads everything this one leaves behind.
   button presses its key, so the two cannot differ.
 - Step 5: while `p` waits, the line above the counts asks "Start from which
   preset?", since the buttons now name the presets.
+- Step 6: the description box is read-only while the agent works, no longer
+  disabled. Enabling it again took the focus back from the name (O9).
+- Step 6: the reason line above the counts keeps one line of height when it is
+  empty, so the card holds its size while the highlight moves (O2). Only a
+  reason that wraps, such as an old-style name in the popup, still adds a line.
 
 ## Evidence
 
@@ -278,6 +283,8 @@ reads everything this one leaves behind.
 - 4: `qmllint` on the 8 QML files → no syntax errors. Run after the commit, on the same files: the first run had a wrong tool path and checked nothing
 - 5: `node tests/run.js` → 249 passed, 0 failed; `nix flake check` → all checks passed; `qmllint` on the 8 QML files → no syntax errors
 - 5: `qmltestrunner` with the shell's own PanelKeyCatcher → before: `l` gives "move 1,0", `X` gives "delete"; with the forward: both reach the list, `x` still deletes, → still moves, and a blocked catcher passes neither
+- 6: `nix flake check` → all checks passed, `files-list` included; `qmllint` on the 9 QML files → no syntax errors
+- 6: the real view in an offscreen Quickshell, with stand-in commands and real mouse and key events → 47 checks passed (28 mouse, 19 keys). First run: 3 real failures (focus after an agent reply, twice; height changing with the highlight), fixed in this step
 
 ## Review triage
 
