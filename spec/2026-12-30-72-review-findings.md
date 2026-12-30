@@ -91,7 +91,8 @@ first 32 by name. A read that times out keeps the presets it had.
 - **U2.** Reproduced first with a fake slow `nixarchy-vm`. If real, the offer
   waits for the process to exit.
 - **U3.** Reproduced first by re-sorting under a still pointer. If real, hover
-  moves the cursor only when the pointer itself has moved.
+  moves the cursor only when the pointer itself has moved, through the shell's
+  own `Ui/PointerMoveGate.qml`.
 
 ## Alternatives rejected
 
