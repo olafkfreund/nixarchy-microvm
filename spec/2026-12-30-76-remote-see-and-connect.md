@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 76
 intent: intent/2026-12-30-76-remote-see-and-connect.md
 ---
