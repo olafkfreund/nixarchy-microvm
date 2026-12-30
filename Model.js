@@ -209,7 +209,7 @@ function isTemplateName(value) {
 // A host profile (programs.nixarchy.services.microvm.profiles) has upstream's
 // wider grammar. It is a template for disposable VMs only.
 function isProfileName(value) {
-  return /^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(String(value === undefined || value === null ? "" : value))
+  return /^[A-Za-z][A-Za-z0-9_-]*$/.test(String(value === undefined || value === null ? "" : value))
 }
 
 var NIX_RESERVED = ["if", "then", "else", "assert", "with", "let", "in", "inherit", "rec"]
@@ -429,7 +429,7 @@ function parsePending(raw) {
     if (marker === ":microvm") out.service = true
     else if (marker.indexOf("opt:" + OPT_PREFIX) === 0) {
       var name = marker.substring(("opt:" + OPT_PREFIX).length)
-      if (isReportedName(name)) out.machines[name] = String(changes[i].change || "")
+      if (isReportedName(name) || isNixAttrName(name)) out.machines[name] = String(changes[i].change || "")
     }
   }
   return out
@@ -551,7 +551,8 @@ function permanentRows(units, machines, pending, unsure) {
   for (var i = 0; i < order.length; i++) {
     var r = byName[order[i]]
     r.pending = queued(r.name)
-    if (r.runtime === "none" && fromLine[r.name] && unsure === false && pending && pending.ok
+    // isReportedName: "stopped" offers start and logs, which need a unit name.
+    if (r.runtime === "none" && fromLine[r.name] && isReportedName(r.name) && unsure === false && pending && pending.ok
         && !pending.neverApplied && !(r.pending && p[r.name] === "added")) r.runtime = "stopped"
     out.push(r)
   }
@@ -1987,7 +1988,7 @@ function hiddenReason(row, state, verb) {
   if (!row) return ""
   if (row.kind === "permanent" && row.ownership === "removed") return "removed, pending apply"
   if (row.kind === "disposable") {
-    if (oldStyleName(row)) return "nixarchy no longer accepts this name; remove it with nixarchy vm rm -- " + row.name
+    if (oldStyleName(row)) return "nixarchy no longer accepts this name; " + (row.runtime === "running" ? "stop it with nixarchy vm stop -- " : "remove it with nixarchy vm rm -- ") + row.name
     if (verb === "edit" && row.runtime === "running") return "stop it first to change the template"
     return ""
   }

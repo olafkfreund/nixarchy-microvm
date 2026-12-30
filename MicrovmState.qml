@@ -190,6 +190,7 @@ Singleton {
 
   property var vms: []
   property var units: []
+  property bool unitsRead: false   // until then, no unit listed says nothing
   property var machines: []
   property var pending: Model.emptyPending()
   property bool pendingSync: false
@@ -198,7 +199,7 @@ Singleton {
   property string appsText: ""
 
   readonly property var allRows: Model.rowsFor(
-    Model.disposableRows(root.vms).concat(Model.permanentRows(root.units, root.machines, root.pending, root.pendingUnsure)), root.home)
+    Model.disposableRows(root.vms).concat(Model.permanentRows(root.units, root.machines, root.pending, root.pendingUnsure || !root.unitsRead)), root.home)
   readonly property var rows: root.showStopped ? root.allRows : root.allRows.filter(function(r) { return r.runtime === "running" })
   readonly property var counts: Model.counts(root.allRows)
 
@@ -923,6 +924,7 @@ Singleton {
         var failed = Model.newlyFailed(root.prevUnits, read)
         root.prevUnits = read
         root.units = read
+        root.unitsRead = true
         root.unitsStale = false
         for (var i = 0; i < failed.length; i++) root.notifyEvent({ kind: "unitFailed", name: failed[i] })
       }
@@ -963,7 +965,8 @@ Singleton {
       var reply = code === 0 ? Model.parsePending(pendingOut.text) : null
       // Exit 0 can still say ok: false; either way the last value stays, as stale.
       root.pendingStale = !(reply && reply.ok)
-      if (!root.pendingStale) root.pending = reply
+      if (root.pendingStale) return   // a sync still due is retried by the next poll
+      root.pending = reply
       root.pendingSync = false
     }
   }

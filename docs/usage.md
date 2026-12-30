@@ -98,8 +98,9 @@ The popup lists your VMs, running ones first. Each row shows:
   loaded by systemd says *stopped*, and `s` starts it.
 
 A disposable VM whose name does not start with a letter was made by an older
-nixarchy. It is listed, but nixarchy accepts no other command for it than
-`nixarchy vm rm -- <name>`, so the row only offers `y` (copy the name).
+nixarchy. It is listed, but the row only offers `y` (copy the name). In a
+terminal, `nixarchy vm stop -- <name>` stops it and keeps its files, and
+`nixarchy vm rm -- <name>` removes it. Nothing else accepts the name.
 
 Buttons on the right of each row do the same as the keys. A key that does not
 apply to a row is not there, and the line above the footer says why, for

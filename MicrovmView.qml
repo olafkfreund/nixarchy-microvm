@@ -556,6 +556,7 @@ FocusScope {
   function setCursor(key) {
     for (var i = 0; i < rows.length; i++) {
       if (rows[i].key === key) {
+        formRequest = null
         cursorActive = true
         cursorFromKeyboard = false
         cursorKey = key

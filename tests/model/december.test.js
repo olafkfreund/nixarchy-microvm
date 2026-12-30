@@ -218,3 +218,25 @@ test("B13: a queued command runs only for the operation that queued it", () => {
   eq(Model.continuationDue(4, 6, 1), false)   // abandoned, then a new two-step operation
   eq(Model.continuationDue(4, 4, 0), false)
 })
+
+test("Codex diff review: names, profiles and the old-style hint", () => {
+  const at = "programs.nixarchy.services.microvm.machines._box"
+  const text = "  " + at + ' = { template = "shell"; autostart = true; memory = 1024; cores = 1; sshPort = null; shares = [ ]; }; #@opt ' + at
+  const pending = Model.parsePending(JSON.stringify({ ok: true, changes: [{ marker: "opt:" + at, change: "added" }] }))
+  const queued = Model.permanentRows([], Model.parseMachineLines(text), pending, false)[0]
+  eq([queued.name, queued.pending, queued.runtime], ["_box", true, "none"])
+  // Applied, but no unit command can be built for the name: offer none.
+  const applied = Model.permanentRows([], Model.parseMachineLines(text), NOTHING, false)[0]
+  eq(Model.unitArgv("start", "_box"), null)
+  eq(Model.actionsFor(applied, GOOD).map(a => a.verb).filter(v => /^(start|stop|restart|logs)$/.test(v)), [])
+
+  const long = "a".repeat(65)
+  const host = Model.parseTemplates(JSON.stringify([{ name: long, note: "Host profile" }]))
+  eq(host.map(t => t.name), [long])
+  ok(Model.isTemplate(long, host, "disposable"))
+  eq(Model.parseVmList(JSON.stringify([{ name: "t1", template: long, running: false }]))[0].template, long)
+
+  const old = running => Model.disposableRows(Model.parseVmList(JSON.stringify([{ name: "_x", template: "shell", running }])))[0]
+  ok(/nixarchy vm stop -- _x$/.test(Model.hiddenReason(old(true), GOOD, "console")))
+  ok(/nixarchy vm rm -- _x$/.test(Model.hiddenReason(old(false), GOOD, "console")))
+})
