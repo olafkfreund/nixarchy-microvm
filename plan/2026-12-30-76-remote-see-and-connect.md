@@ -294,6 +294,10 @@ None yet.
 
 ## Evidence
 
+
+- 1 red: `node tests/run.js` → 254 passed, 5 failed (the new tests, before the code)
+- 1: `node tests/run.js` → 259 passed, 0 failed
+
 ## Review triage
 
 - codex r1: 9 findings

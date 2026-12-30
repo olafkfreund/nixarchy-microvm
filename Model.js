@@ -1697,6 +1697,137 @@ function pkgScriptPath(configHome) {
   return base ? base + "/omarchy/plugins/nixarchy.pkg/bin/nixarchy-pkg" : ""
 }
 
+// ------------------------------------------------------------- remote hosts
+//
+// Names come from ~/.ssh/config and the files it includes, one level deep. ssh
+// itself is never asked: `ssh -G` runs the file's `Match exec` commands, also
+// for a host nobody turned on.
+
+var SSH_FILE_LIMIT = 32
+var HOST_LIMIT = 200
+
+// Never starts with "-", so ssh cannot read it as an option.
+function isHostName(value) {
+  return typeof value === "string" && /^[A-Za-z0-9_.][A-Za-z0-9._-]{0,252}$/.test(value)
+}
+
+function sshWords(text) {
+  var out = []
+  var word = /"([^"]*)"|([^\s"]+)/g
+  var m
+  while ((m = word.exec(text))) {
+    if (m[2] !== undefined && m[2].charAt(0) === "#") break
+    out.push(m[1] !== undefined ? m[1] : m[2])
+  }
+  return out
+}
+
+function parseSshConfig(text) {
+  var names = []
+  var includes = []
+  var lines = String(text || "").split(/\r?\n/)
+  for (var i = 0; i < lines.length; i++) {
+    var m = lines[i].match(/^\s*(host|include)(?:\s*=\s*|\s+)(.*)$/i)
+    if (!m) continue
+    var words = sshWords(m[2])
+    for (var j = 0; j < words.length; j++) {
+      if (m[1].toLowerCase() === "include") includes.push(words[j])
+      else if (isHostName(words[j]) && names.indexOf(words[j]) === -1) names.push(words[j])
+    }
+  }
+  return { names: names, includes: includes }
+}
+
+// One Include as a folder and a file pattern, or null when this plugin does
+// not follow it: a wildcard or a variable in the folder, another user's home.
+function sshInclude(home, include) {
+  var h = trim(home).replace(/\/+$/, "")
+  var text = String(include || "")
+  if (!h || !text || hasControlChars(text) || /[$%\\\[\]]/.test(text)) return null
+  if (text.substring(0, 2) === "~/") text = h + text.substring(1)
+  else if (text.charAt(0) === "~") return null
+  else if (text.charAt(0) !== "/") text = h + "/.ssh/" + text
+  var cut = text.lastIndexOf("/")
+  var dir = text.substring(0, cut) || "/"
+  var name = text.substring(cut + 1)
+  return !name || /[*?]/.test(dir) ? null : { dir: dir, name: name }
+}
+
+// Framed like the presets: \036 path \037 body, and \025 for one over 64 KiB.
+var SSH_FILE_PRINT = ["(", "-size", "+64k", "-printf", "\\036%p\\037\\025", "-o",
+  "-printf", "\\036%p\\037", "-exec", "cat", "{}", ";", ")"]
+
+function sshConfigArgv(home) {
+  var h = trim(home).replace(/\/+$/, "")
+  return h ? ["timeout", "2", "find", "-L", h + "/.ssh/config", "-maxdepth", "0", "-type", "f"].concat(SSH_FILE_PRINT) : null
+}
+
+function sshIncludeArgv(home, includes) {
+  var dirs = []
+  var match = []
+  for (var i = 0; i < (includes || []).length; i++) {
+    var inc = sshInclude(home, includes[i])
+    if (!inc) continue
+    if (dirs.indexOf(inc.dir) === -1) dirs.push(inc.dir)
+    var base = inc.dir === "/" ? "/" : inc.dir + "/"
+    // -path lets * cross a slash, so say that it may not; like a shell, * does
+    // not match a leading dot.
+    match = match.concat(match.length ? ["-o"] : [], ["(", "-path", base + inc.name, "!", "-path", base + "*/*"],
+      inc.name.charAt(0) === "." ? [] : ["!", "-path", base + ".*"], [")"])
+  }
+  return dirs.length ? ["timeout", "2", "find", "-L"].concat(dirs, ["-maxdepth", "1", "-type", "f", "("], match, [")"], SSH_FILE_PRINT) : null
+}
+
+// What either read printed. skipped: files too large, or past the limit.
+function parseSshFiles(raw) {
+  var out = { names: [], includes: [], skipped: 0 }
+  var files = String(raw || "").split("\x1e").slice(1)
+  for (var i = 0; i < files.length; i++) {
+    var body = files[i].substring(files[i].indexOf("\x1f") + 1)
+    if (i >= SSH_FILE_LIMIT || body === "\x15") { out.skipped += 1; continue }
+    var one = parseSshConfig(body)
+    out.names = out.names.concat(one.names.filter(function(n) { return out.names.indexOf(n) === -1 }))
+    out.includes = out.includes.concat(one.includes)
+  }
+  return out
+}
+
+function hostsFilePath(configHome) {
+  var h = trim(configHome).replace(/\/+$/, "")
+  return h ? h + "/nixarchy/microvm/hosts" : ""
+}
+
+// The hosts turned on, one a line. clean is false when a line is anything
+// else: writing the file back would then lose what somebody wrote there.
+function parseHostsFile(text) {
+  var on = []
+  var clean = true
+  var lines = String(text || "").split("\n")
+  for (var i = 0; i < lines.length; i++) {
+    if (lines[i] === "") continue
+    if (!isHostName(lines[i])) clean = false
+    else if (on.indexOf(lines[i]) === -1) on.push(lines[i])
+  }
+  return { on: on, clean: clean }
+}
+
+function hostsFileText(on) {
+  return (on || []).filter(function(n, i, all) { return isHostName(n) && all.indexOf(n) === i })
+    .sort().map(function(n) { return n + "\n" }).join("")
+}
+
+// The hosts pane. name "" is this machine. gone: on, but no longer in the SSH
+// configuration, so it can only be turned off.
+function hostRows(names, on, shown) {
+  var known = names || []
+  var picked = on || []
+  var others = known.filter(function(n) { return picked.indexOf(n) === -1 })
+  var list = picked.concat(others.slice(0, Math.max(0, HOST_LIMIT - picked.length))).sort()
+  return [{ name: "", label: "This machine", on: true, gone: false, shown: !shown }].concat(list.map(function(n) {
+    return { name: n, label: n, on: picked.indexOf(n) !== -1, gone: known.indexOf(n) === -1, shown: n === shown }
+  }))
+}
+
 // ---------------------------------------------------------------- commands
 //
 // Argv arrays only. Each returns null when an input would not be safe in its
