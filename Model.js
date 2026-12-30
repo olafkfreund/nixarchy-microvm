@@ -91,6 +91,7 @@ var SHORTCUTS = [
   { group: "Panel", keys: "v", text: "Switch between the list and the overview" },
   { group: "Panel", keys: "z", text: "Show running VMs only, or all (until the shell restarts)" },
   { group: "Panel", keys: "n", text: "Sort by name, or running first (until the shell restarts)" },
+  { group: "Panel", keys: "h", text: "Hosts: show another machine's VMs (read-only), or this one's" },
   { group: "Panel", keys: "tab", text: "Switch to the next bar panel" },
   { group: "Panel", keys: "shift+tab", text: "Switch to the previous bar panel" },
   { group: "Panel", keys: "X", text: "Give up on a change stuck over a minute" },
@@ -954,12 +955,18 @@ function footerText(rows, hidden) {
 }
 
 function startHere(state) {
-  return !!(state.everLoaded && state.reachable && !state.filtered &&
+  return !!(!state.remote && state.everLoaded && state.reachable && !state.filtered &&
     !state.upstreamError && !state.listError && state.showStopped)
 }
 
 // The one line shown when there is nothing to list. Says why.
 function emptyText(state) {
+  var remote = state.remote
+  if (remote) {
+    if (remote.phase === "connecting") return "Connecting to " + remote.host + "…"
+    if (remote.phase === "failed") return remote.problem
+    if (!remote.loaded) return remote.problem || "Loading…"
+  }
   if (!state.everLoaded) return "Loading…"
   if (!state.reachable) return "nixarchy-vm is not on PATH"
   if (state.filtered) return "Nothing matches that filter"
@@ -967,6 +974,7 @@ function emptyText(state) {
   if (state.listError) return "VM list failed: " + state.listError
   if (!state.showStopped) return "No running VMs" + (!(state.hidden > 0) ? ""
     : " — press z to show " + (state.hidden === 1 ? "the other one" : "all " + state.hidden))
+  if (remote) return "No VMs on " + remote.host
   if (startHere(state)) return state.presets > 0
     ? "No VMs yet — press c to create one, or start from a preset"
     : "No VMs yet — press c to create one"
@@ -2125,6 +2133,34 @@ function remoteConsoleTarget(row, state, host, keys, home) {
   return argv ? { kind: row.kind, name: row.name, appId: appId, launchArgv: argv } : null
 }
 
+// What one answer means. lost: the connection is gone, so nothing may be
+// concluded from it and nothing is asked again until the user says so. The last
+// good value stays whenever the answer says nothing: the parsers turn nonsense
+// into an empty list, and that must not read as "no VMs".
+function remoteRead(read, code, out, err, last, host) {
+  function kept(problem, lost) { return { ok: false, lost: !!lost, value: last, problem: problem } }
+  function good(value) { return { ok: true, lost: false, value: value, problem: "" } }
+  if (code === 255 || code === 124 || (read === "help" && code !== 0)) return kept(remoteProblem(code, err, host), true)
+  if (read === "help") return good(String(out || ""))
+  if (read === "apps") return good(code === 0 ? String(out || "") : "")
+  if (read === "pending") return good(code === 0 ? parsePending(out) : emptyPending())
+  if (code !== 0) return kept(errorText(err) || "The host's answer failed (exit " + code + ")")
+  if (!isJsonList(out) || isTooOldList(out)) return kept("The host's answer was not understood; does its login shell print something?")
+  return good(read === "list" ? parseVmList(out) : parseUnits(out))
+}
+
+function remoteRows(data, byName) {
+  return rowsFor(disposableRows(data.vms).concat(
+    permanentRows(data.units, parseMachineLines(data.apps), data.pending, !(data.pending && data.pending.ok) || data.pending.writing === true)), "", byName)
+}
+
+// The features of a remote view: everything that changes something is off.
+function remoteState(help, pending) {
+  var error = help ? upstreamVerdict(help, "", false) : ""
+  return { remote: true, upstreamOk: !!help && !error, upstreamError: error, mutating: false,
+    pendingUnsure: !(pending && pending.ok) || pending.writing === true }
+}
+
 // Why a host cannot be shown, from ssh's exit code and its own words.
 function remoteProblem(code, stderr, host) {
   var text = String(stderr || "")
@@ -2258,6 +2294,10 @@ function oldStyleName(row) {
 // {mutating, upstreamOk, pkgScript, pendingUnsure, forwarding}.
 // A verb that does not apply to the row is absent; one that only waits
 // for the lock is present and disabled. Console, logs and copy never lock.
+// Looking at another host changes nothing there: an allow-list, so an action
+// added above is not offered on a remote row until it is named here.
+var REMOTE_VERBS = ["console", "logs"]
+
 function actionsFor(row, state) {
   if (!row) return []
   var s = state || {}
@@ -2295,7 +2335,8 @@ function actionsFor(row, state) {
     if (managed && s.pkgScript) out.push(action("edit", "m", Glyph.edit, "Edit its line  (m)", false, free))
     if (managed) out.push(action("remove", "x", Glyph.remove, "Remove its line from apps.nix  (x)", true, free))
   }
-  if (canDuplicate(row, s)) out.push(action("duplicate", "d", Glyph.duplicate, "New VM with the same settings  (d)", false, true))
+  if (s.remote) out = out.filter(function(a) { return REMOTE_VERBS.indexOf(a.verb) !== -1 })
+  else if (canDuplicate(row, s)) out.push(action("duplicate", "d", Glyph.duplicate, "New VM with the same settings  (d)", false, true))
   out.push(action("copy", "y", Glyph.copy, "Copy the name  (y)", false, true))
   return out
 }
@@ -2384,6 +2425,7 @@ function listLegend(actions, view) {
   add("v", v.overview ? "list" : "overview")
   add("z", v.showStopped ? "running only" : "show all")
   add("n", v.byName ? "running first" : "sort by name")
+  if (v.hosts) add("h", "hosts")
   add("?", "keys")
   add("esc", "close")
   return out
@@ -2391,7 +2433,7 @@ function listLegend(actions, view) {
 
 // Keys that belong to the list rather than a row.
 function listActions(state, c, presetCount) {
-  var s = state || {}
+  var s = state && !state.remote ? state : {}
   var counts = c || {}
   return {
     create: !!s.upstreamOk,
@@ -2409,7 +2451,9 @@ function listActions(state, c, presetCount) {
 function hiddenReason(row, state, verb) {
   var s = state || {}
   if (!s.upstreamOk) return s.upstreamError || "checking nixarchy…"
+  if (s.remote && verb !== "console" && verb !== "logs" && verb !== "copy") return "not on a remote host yet"
   if (!row) return ""
+  if (s.remote && verb === "console" && row.runtime !== "running") return "start it on that host first"
   if (row.kind === "permanent" && row.ownership === "removed") return "removed, pending apply"
   if (row.kind === "disposable") {
     if (oldStyleName(row)) return "nixarchy no longer accepts this name; " + (row.runtime === "running" ? "stop it with nixarchy vm stop -- " : "remove it with nixarchy vm rm -- ") + row.name

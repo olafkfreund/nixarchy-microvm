@@ -218,3 +218,90 @@ test("remoteProblem names the cause in ssh's recorded words", () => {
   ok(at(255, "x".repeat(900)).length < 240)
   ok(at(1, "").length > 10)
 })
+
+// ---- step 3: what a remote row offers, and what an answer means
+
+const HELP = "nixarchy vm run NAME --detach\nnixarchy vm console NAME\nnixarchy vm set-template NAME T\n --share --secret stop-agents --force --no-ssh-agent --ssh-agent"
+const P = "programs.nixarchy.services.microvm.machines."
+const appsLine = (name, port) => "  " + P + name + ' = { template = "shell"; autostart = false; memory = 2048; cores = 2; sshPort = ' + port +
+  '; shares = [ ]; modules = [ { users.users.dev.openssh.authorizedKeys.keys = [ "' + KEY + '" ]; } ]; };  #@opt ' + P + name
+const READS = {
+  list: JSON.stringify([{ name: "run", template: "shell", running: true, secrets: ["TOKEN"] }, { name: "off", template: "python", running: false }, { name: "9old", template: "shell", running: true }]),
+  units: JSON.stringify([{ unit: "microvm@up.service", active: "active", sub: "running" }, { unit: "microvm@flake.service", active: "failed", sub: "failed" }]),
+  apps: [appsLine("up", 2222), appsLine("down", 2223), appsLine("queued", 2224)].join("\n"),
+  pending: JSON.stringify({ ok: true, neverApplied: false, changes: [{ marker: "opt:" + P + "queued", change: "added" }] })
+}
+const read = (name, code, out, err, last) => Model.remoteRead(name, code, out, err || "", last, "box")
+const remoteRows = r => Model.remoteRows({ vms: read("list", 0, r.list).value, units: read("units", 0, r.units).value,
+  apps: read("apps", 0, r.apps).value, pending: read("pending", 0, r.pending).value }, false)
+
+test("remote rows are the rows this machine would show for the same answers", () => {
+  const rows = remoteRows(READS)
+  const local = Model.rowsFor(Model.disposableRows(Model.parseVmList(READS.list)).concat(
+    Model.permanentRows(Model.parseUnits(READS.units), Model.parseMachineLines(READS.apps), Model.parsePending(READS.pending), false)), "", false)
+  eq(rows, local)
+  eq(rows.map(r => r.name + " " + r.runtime + (r.pending ? " pending" : "")).sort(),
+    ["9old running", "down stopped", "flake failed", "off stopped", "queued none pending", "run running", "up running"])
+})
+
+test("a remote row offers console, logs and copy, and nothing that changes the host", () => {
+  const state = Model.remoteState(HELP, { ok: true })
+  eq([state.upstreamOk, state.remote, state.upstreamError], [true, true, ""])
+  const rows = remoteRows(READS)
+  const verbs = {}
+  for (const r of rows) for (const extra of [{}, { shares: true, secrets: true, forwarding: ["ssh"], pkgScript: "/x", forceStop: true, stopAgents: true }])
+    verbs[r.name] = Model.actionsFor(r, Object.assign({}, state, extra)).map(a => a.verb)
+  eq(verbs, { run: ["console", "logs", "copy"], off: ["logs", "copy"], "9old": ["copy"],
+    up: ["console", "logs", "copy"], down: ["logs", "copy"], queued: ["copy"], flake: ["logs", "copy"] })
+  const actions = Model.listActions(Object.assign({}, state, { agent: "claude", pkgScript: "/x", serviceQueued: true, stopAgents: true }), { pending: 2 }, 3)
+  ok(Object.keys(actions).every(k => actions[k] === false), JSON.stringify(actions))
+  eq(Model.listLegend(actions, { hosts: true, showStopped: true, log: true }).map(l => l.key), ["o", "v", "z", "n", "h", "?", "esc"])
+  ok(Model.SHORTCUTS.some(s => s.keys === "h"))
+})
+
+test("remote rows say why a key does nothing", () => {
+  const state = Model.remoteState(HELP, { ok: true })
+  const rows = remoteRows(READS)
+  const at = n => rows.find(r => r.name === n)
+  for (const verb of ["start", "stop", "restart", "edit", "remove", "duplicate", "secrets", "startForwarding", "create"])
+    eq(Model.hiddenReason(at("run"), state, verb), "not on a remote host yet", verb)
+  eq(Model.hiddenReason(at("off"), state, "console"), "start it on that host first")
+  eq(Model.hiddenReason(at("run"), state, "console"), "")
+  eq(Model.hiddenReason(at("up"), Model.remoteState(HELP, Model.emptyPending()), "console").includes("nixarchy.pkg"), true)
+  ok(!Model.actionsFor(at("up"), Model.remoteState(HELP, Model.emptyPending())).some(a => a.verb === "console"))
+  ok(Model.remoteState("old help", { ok: true }).upstreamError.includes("nixarchy#762"))
+  eq(Model.actionsFor(at("run"), Model.remoteState("", { ok: true })).map(a => a.verb), ["copy"])
+})
+
+test("remoteRead: empty, malformed, failed and lost are four different answers", () => {
+  const last = [{ name: "kept" }]
+  eq(read("list", 0, "[]", "", last), { ok: true, lost: false, value: [], problem: "" })
+  for (const bad of ["", "welcome!\n[]", "[oops", "{}", "VMs:\n"]) {
+    const r = read("list", 0, bad, "", last)
+    eq([r.ok, r.lost, r.value], [false, false, last], bad)
+    ok(/not understood/.test(r.problem), r.problem)
+  }
+  const failed = read("list", 1, "", "nixarchy-vm: no state folder\n", last)
+  eq([failed.ok, failed.lost, failed.value, failed.problem], [false, false, last, "no state folder"])
+  for (const [code, err] of [[255, "Connection closed by UNKNOWN port 65535\n"], [124, ""]]) for (const k of ["list", "units", "apps", "pending"]) {
+    const r = read(k, code, "", err, last)
+    eq([r.ok, r.lost, r.value], [false, true, last], k)
+    ok(/u tries again/.test(r.problem))
+  }
+  eq(read("units", 0, "", "", last).value, last)
+  eq(read("apps", 1, "", "cat: no such file", "old").value, "")
+  eq(read("apps", 1, "", "cat: no such file", "old").ok, true)
+  eq(read("pending", 127, "", "not found", { ok: true }).value.ok, false)
+  eq(read("help", 127, "", "nixarchy-vm: command not found").lost, true)
+  eq(read("help", 0, HELP).value, HELP)
+})
+
+test("the empty list names the host and what is wrong", () => {
+  const at = remote => Model.emptyText({ everLoaded: true, reachable: true, showStopped: true, remote: remote })
+  eq(at({ host: "box", phase: "connecting" }), "Connecting to box…")
+  eq(at({ host: "box", phase: "failed", problem: "Cannot reach it · u tries again" }), "Cannot reach it · u tries again")
+  eq(at({ host: "box", phase: "ready", loaded: false }), "Loading…")
+  eq(at({ host: "box", phase: "ready", loaded: true }), "No VMs on box")
+  eq(Model.emptyText({ everLoaded: true, reachable: true, showStopped: true, filtered: true, remote: { host: "box", phase: "ready", loaded: true } }), "Nothing matches that filter")
+  ok(!Model.startHere({ everLoaded: true, reachable: true, showStopped: true, remote: { host: "box", phase: "ready", loaded: true } }))
+})
