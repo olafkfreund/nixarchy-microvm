@@ -51,6 +51,7 @@ All steps stay with the manager: each builds on the one before, so there is no
 - Host keys are never accepted for the user, and no agent is forwarded.
 - Consoles and logs open in a terminal with their own login.
 - `ssh -G` is never run on the user's configuration.
+- `SendEnv` and `SetEnv` in the user's file keep working; the plugin adds none.
 - The bar icon, the lock and notifications use local data only.
 - No live CPU or memory figures and no `Y` for remote VMs in this release.
 
@@ -86,38 +87,48 @@ the failing run.
      not a valid name. `hostsFileText(on)` sorts and ends each line.
    - `hostRows(names, on, shown)`: this machine first, then by name; `gone` for
      one that is on but not in the configuration. At most 200.
-   → verify by `node tests/run.js`: the shapes above; `parse(write(x)) == x`; a
-   comment makes the file unclean; a name starting with `-` is never offered
+   → verify by `node tests/run.js`: the shapes above, a line mixing names and
+   patterns, an include inside an include not followed, every limit at and one
+   over; the two `find` commands run on a made-up folder; `parse(write(x)) == x`;
+   a comment makes the file unclean; a name starting with `-` is never offered
    Deps: none
    Traps: Model.js is pure; test names are invented, never the owner's hosts.
 2. `Model.js`: commands and messages (D4, D6, D7).
    - `REMOTE_READS`: `help`, `list`, `units`, `apps`, `pending`, each a fixed
      argv; `list`, `help` and `units` reuse 1706-1709. `remoteLine(argv)` quotes,
      or returns null.
-   - `SSH_FIXED`: the options of spec D4. `remoteConnectArgv(host, runtimeDir)`
-     = `timeout 30 ssh`, fixed options, `ControlMaster=auto`,
-     `ControlPersist=15`, `ControlPath=<runtimeDir>/nixarchy-microvm-%C`, `--`,
-     host, the `help` line. `remoteReadArgv(host, runtimeDir, read)` = `timeout
-     15 ssh`, the same path, `ControlMaster=no`, `ProxyCommand=false`.
-     `remoteCloseArgv` = `timeout 2 ssh -O exit`. All null for a bad host, an
-     unknown read, or a runtime folder that is not an absolute plain path.
+   - `SSH_FIXED`: the options of spec D4. `remoteArgv(host, command, mode)` is
+     the only function that builds an ssh command to a host; everything below
+     goes through it. `mode` is `{kind, socket}`:
+     - `connect`: `timeout 30 ssh`, `ControlMaster=auto`, `ControlPersist=15`.
+     - `read`: `timeout 15 ssh`, `ControlMaster=no`, `ProxyCommand=false`.
+     - `close`: `timeout 2 ssh -O exit`, no command.
+     - `terminal`: `ssh -t`, `ControlMaster=no`, `ControlPath=none`,
+       `BatchMode=no`.
+   - `remoteSocket(runtimeDir, instance, gen)` = `<runtimeDir>/nmv-<instance>-<gen>`,
+     passed as is to connect, read and close. Null for a runtime folder that is
+     not an absolute plain path (no `%`, `$`, space or quote) or a result over 80
+     bytes, since ssh adds a suffix and a socket path ends at 107.
    - Terminals, through `tui` with `--title=<vm> on <host>`:
      `remoteConsoleTarget(row, state, host, keys, home)` and
-     `remoteLogsArgv(row, host)`. They use `-t`, `ControlMaster=no`,
-     `ControlPath=none`, no `BatchMode`. The permanent console extends
-     `sshCommand` (1857) with `HostKeyAlias=microvm-HOST-NAME`,
-     `StrictHostKeyChecking=ask` for the VM only, and the `ProxyCommand` hop with
-     `StrictHostKeyChecking=yes`, `ForwardAgent=no` and `-W %h:%p -- HOST`.
+     `remoteLogsArgv(row, host)`. The permanent console extends `sshCommand`
+     (1857): the terminal options, `HostKeyAlias=microvm-NAME.HOST`,
+     `StrictHostKeyChecking=ask` for the VM only, and a `ProxyCommand` that is a
+     second full ssh with the fixed options, `ControlPath=none` and
+     `-W localhost:PORT -- HOST`. No `%` tokens: a `Host localhost` in the user's
+     file could change them.
    - App id: `org.omarchy.microvm-console-KIND-NAME.HOST`. A VM name has no dot,
      so it cannot equal another VM's or a local one.
    - `remoteProblem(code, stderr)`: the table of spec D7, plus 124 (no answer in
      time). Unknown text: the last line, through `sanitize`, 200 characters.
    → verify by `node tests/run.js`: every built line sent through real `sh` and
    `bash` gives back exactly the arguments; each refused character; the options
-   present in every command and before the host; the recorded ssh messages
+   present in every command, both clients of the hop included, and before the
+   host; aliases and app ids of `a-b`/`c` and `a`/`b-c` differ; the recorded ssh
+   messages
    Deps: 1
    Traps: this is the one exception to "argv arrays only"; the `ProxyCommand` is
-   also read by a shell, so only fixed text and a checked host go in.
+   also read by a shell, so only fixed text, a checked port and a checked host go in.
 3. `Model.js`: what a remote row offers (D5).
    - `actionsFor` (2005): with `state.remote`, only `console`, `logs` and `copy`,
      under the same conditions as today; a stopped disposable VM has no enter.
@@ -127,8 +138,16 @@ the failing run.
      with `remote`, only log, view, hidden, sort, hosts, keys, close.
    - `remoteState(help)`: the features object for a remote view, from
      `upstreamVerdict(help, "", false)`; every changing feature off.
-   → verify by `node tests/run.js`: for every kind, runtime and ownership, no
-   verb beyond the three; without `remote`, every existing list test unchanged
+   - `remoteRead(read, code, out, err, last)` → `{ok, value, stale, failed}`, one
+     place that decides what an answer means. `list` uses `isTooOldList` (275) and
+     `isJsonList`, because the parsers turn nonsense into an empty list. 255 and
+     124 are connection failures for every read: the last good value stays.
+     `apps`: any other non-zero code means no lines. `pending`: unsure.
+   → verify by `node tests/run.js`: rows from fixtures with a disposable, a
+   unit-only, a configured and a queued VM equal the local rows for the same
+   text; an empty host, a malformed list, a too old one and a lost connection
+   after a good read are four different results. For every kind, runtime and
+   ownership, no verb beyond the three; without `remote`, every existing list test unchanged
    Deps: 2
    Traps: the footer names only keys that work.
 4. `RemoteHost.qml` and `MicrovmState.qml` (D3 to D5).
@@ -142,30 +161,50 @@ the failing run.
    - A failed connect sets `failed` and stops. A read that fails later keeps the
      rows and marks them out of date; when ssh itself failed (255) or a read
      timed out, phase is `failed` too.
-   - `leave()`: `gen` goes up, running reads are ended, then the shared
-     connection is closed. A new connect waits for that close to end.
+   - Each pick has its own socket name, so an old connection can never serve a
+     new pick, even A, B, A.
+   - `leave()`: `gen` goes up, then connect and reads are ended. The close for
+     that socket runs when the connect has exited, or at once if it already had:
+     a close sent earlier would find no socket and leave the login behind. The
+     next connect starts after the old close and checks again that its host is
+     still the one picked and a surface is open.
    - `MicrovmState`: `remoteHost`, `showHost(name)`, `setHostOn(name, on)`, the
      hosts file as a `FileView` (it makes missing folders; tried), the config
-     reads. `showHost` refuses a host that is off, gone, or without a runtime
-     folder. `refresh()` (279) also calls `poll()`. Last surface closed
+     reads, once per opening of the pane. Only "does not exist" counts as an
+     empty hosts file; any other read error, or an unclean file, refuses to
+     write. The list in use changes on `saved`, not before; on `saveFailed` it
+     stays. Turning off the shown host goes through `showHost("")`. `showHost`
+     refuses a host that is off, gone, or without a runtime folder. `refresh()` (279) also calls `poll()`. Last surface closed
      (`onActiveChanged`): `showHost("")`.
    - What the view reads: `viewAllRows`, `viewRows`, `viewCounts`,
      `viewFeatures`, `viewReachable`, `viewError`, `viewStale`; the local values
      when no host is shown. `Panel.qml` keeps the local ones.
+   - `dispatch` (view 356) finds the row in `viewAllRows` and passes the shown
+     host with it. `console_(row, host)` (726) and `logs(row, host)` (754) build
+     the remote target when there is one, and refuse when it is no longer the
+     shown host. The console of a VM just started here (656, 1224) stays local.
    - Refusal at the entry points when a host is shown: `start`,
      `startForwarding`, `stop`, `restart`, `remove`, `submit`, `stopAgents`,
      `forceStop`, `importSecret`, `clearSecrets`, `apply`, `askAgent`, `copySsh`.
      Not in `run`/`advance`, so a local operation already running can finish.
    - `status` adds the phase, the number of remote reads, and whether a host is
      shown.
-   → verify by `node tests/run.js`, `nix flake check`, `qmllint`; behaviour in 7
+   → verify by `node tests/run.js`, `nix flake check`, `qmllint`; behaviour in 7.
+   Offscreen, on the hosts file's bytes: a comment, an unreadable file, a
+   read-only file in a writable folder and a read-only folder each stay as they
+   were, with the reason shown and nothing turned on
    Deps: 3
    Traps: no new timer; a `Process` still running drops a new command; the
    singleton outlives every view.
 5. `MicrovmView.qml`, `VmList.qml`, `ShortcutSheet.qml` (D1).
    - Mode `hosts` beside `secrets` (446-505): list, box, enter, space, esc,
      mouse, StepBar. `h` in `handleTextKey` (595) and in `earlyKeys` (692), since
-     the shell's catcher keeps `h`; a header button (766).
+     the shell's catcher keeps `h`; a header button (766). `earlyKeys` already
+     stands aside while a question is open, so `h` still moves between its buttons.
+   - Not on a remote host, by key, button or IPC, with the reason shown:
+     `openForm` (248, which `c`, `i`, presets, the IPC create at Panel 80 and
+     Menu 75, and a deferred request all use), and `X` with its footer button
+     (628, 1493), which would give up on this machine's running change.
    - Header (743): "MicroVMs on HOST" in the accent colour. All data reads in the
      view move to the `view…` names. Local questions and forms that are open when
      the other surface picks a host stay open and are refused with "switch back
@@ -174,7 +213,9 @@ the failing run.
      calls `retry()` when failed. Overview without figures.
    → verify offscreen, with a stand-in `ssh`: by key and by mouse, pick, turn on
    and off, gone host, read-only hosts file; pictures at both widths and a light
-   theme; with no host on, the list looks as before apart from the button
+   theme; with no host on, the list looks as before apart from the button;
+   `h` in the forced-stop question; the configuration read once per opening and
+   not while polling
    Deps: 4
    Traps: a click on the box must not also show the host; no hex colours; plain
    text for everything a host sent.
@@ -188,13 +229,23 @@ the failing run.
 7. Connection checks, offscreen view against a throwaway `sshd` on 127.0.0.1
    with its own keys and its own ssh configuration.
    - One login in sshd's log over 30 s of polling; none after a failure until
-     `u`; no process and no socket left after closing.
+     `u`; no process and no socket left after closing. Direct and through a
+     `ProxyJump`.
+   - The ssh configuration also asks for a fork, no session, quiet logs, agent
+     and port forwarding, its own shared connection, and another `localhost`.
    - No `ssh` call with every host off, with a host on but not picked, or closed.
    - Frozen server: the view answers, and a local start (stand-in) completes.
    - Late answer: pick A, then B while A is slow; A's rows never show.
-   - Close and reopen at once; a leftover socket file from a killed connection.
-   - Press every key on a remote row: the far side receives only the table's
-     commands.
+   - Close during the login; close and reopen at once; A, B, A; close one of two
+     surfaces (the connection stays).
+   - A VM called `web` here, on A and on B: console and logs from each view start
+     exactly that machine's command, in its own window.
+   - Press every key and footer button on a remote row, with a local restart
+     running that was started from the other surface: the far side receives only
+     the table's commands, the local command log gains nothing, and the restart
+     finishes.
+   - A permanent console through the test server to a second one, with
+     `Host localhost` remapped.
    - Unknown and changed key, refused login, missing and old nixarchy: the right
      message each.
    → verify by each result above
@@ -205,8 +256,8 @@ the failing run.
 8. Live check, `AGENTS.md` "Verifying live". Ask the owner first, for the desktop
    and for the name of a host.
    - Save `shell.json`, `apps.nix`, `services.nix` and the hosts file if any.
-   - Turn the host on, pick it: its VMs equal what `nixarchy vm list` prints
-     there. Open one console and one log; the window title names the host. Pull
+   - Turn the host on, pick it: its VMs equal what `nixarchy vm list` and
+     `systemctl list-units 'microvm@*' --all` print there. Open one console and one log; the window title names the host. Pull
      up one failure with a made-up name in a temporary ssh configuration include,
      only if the owner agrees; else step 7 stands for O6.
    - Close: no connection left. Teardown: hosts file as before, plugin link and
@@ -219,7 +270,8 @@ the failing run.
 ## Not proven before the merge
 
 - Login shells other than `sh` and `bash`, and security keys.
-- A permanent VM's console through a host, unless the owner's host runs one.
+- A real permanent VM's console through a host, unless the owner's host runs
+  one; step 7 proves the route.
 
 ## Post-merge
 
@@ -243,3 +295,14 @@ None yet.
 ## Evidence
 
 ## Review triage
+
+- codex r1: 9 findings
+- codex r1 F1 [blocker] console and logs of a remote row still run here => fixed (step 4, and the three-hosts test in step 7)
+- codex r1 F2 [blocker] X, c and the IPC create still act here from a remote view => fixed (step 5, and the running-restart test in step 7)
+- codex r1 F3 [blocker] %C gives connect and reads different sockets behind a ProxyJump => fixed (spec D4, step 2; reproduced, then gone with a fixed name)
+- codex r1 F4 [blocker] the console hop trusts %h, may share a connection, and its key name can collide => fixed (spec D6, step 2; tried with a remapped localhost)
+- codex r1 F5 [blocker] SendEnv and BatchMode in the user's file => fixed (BatchMode=no in terminals; spec D4 says SendEnv stays the user's choice)
+- codex r1 F6 a login that ends after closing leaves a connection => fixed (step 4, order of closing; step 7)
+- codex r1 F7 the hosts file check does not prove an edit survives => fixed (step 4, on the file's bytes)
+- codex r1 F8 broken data can look like an empty host => fixed (step 3, remoteRead)
+- codex r1 F9 one command function, include limits, read counts, h in the question => fixed (steps 1, 2 and 5)

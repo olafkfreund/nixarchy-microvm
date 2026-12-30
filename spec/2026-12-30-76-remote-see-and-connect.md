@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 issue: 76
 intent: intent/2026-12-30-76-remote-see-and-connect.md
 ---
@@ -80,10 +80,18 @@ plugin writes it when a host is turned on or off, and only then.
   `BatchMode=yes`, `StrictHostKeyChecking=yes`, `ForwardAgent=no`,
   `ForwardX11=no`, `ClearAllForwardings=yes`, `RemoteCommand=none`,
   `PermitLocalCommand=no`, `RequestTTY=no`, `ConnectTimeout=5`, and a keep-alive
-  that ends a dead connection after about 10 s.
+  that ends a dead connection after about 10 s. Also `SessionType=default`,
+  `ForkAfterAuthentication=no`, `Tunnel=no` and `LogLevel=INFO`: measured, the
+  first two in a user's file otherwise lose the answer, and a quiet log hides
+  the reason of a failure.
+- "No secret crosses SSH" means the plugin's: a VM's secrets and their
+  references. `SendEnv` and `SetEnv` in the user's own file keep working as they
+  do in a terminal; the plugin adds none.
 
 **One login.** The connect call opens a shared connection; its socket is in
-`$XDG_RUNTIME_DIR`. All other reads may only use that socket: they carry
+`$XDG_RUNTIME_DIR`, under a new fixed name for each time a host is picked. (Not
+ssh's `%C`: measured, that differs between the calls when the host is reached
+through a `ProxyJump`.) All other reads may only use that socket: they carry
 `ProxyCommand=false`, so without it they fail instead of logging in. Measured:
 144 ms for a login, 20 ms over the socket, four reads at once with no new login,
 and none after the connection was lost.
@@ -128,12 +136,14 @@ In the usual terminal, each with its own login and window title
 | Permanent console | `ssh -p PORT … dev@localhost`, carried through the host |
 
 - The terminal keeps the strict host key and no-forwarding options but may ask
-  for a passphrase.
+  for a passphrase (`BatchMode=no`), and never shares a connection.
 - The permanent console logs in to the VM from this machine, so the private key
   stays here. It is offered under the same conditions as locally. The hop is a
-  `ProxyCommand` of fixed text and the checked host name. The VM's key is stored
-  under `microvm-HOST-NAME`, so VMs of two hosts on one port do not collide; ssh
-  asks the user about it the first time.
+  `ProxyCommand` of fixed text, the checked port and the checked host name, with
+  the same options and the literal target `localhost:PORT`, so a `Host localhost`
+  in the user's file cannot redirect it (measured). The VM's key is stored
+  under `microvm-NAME.HOST`; a VM name has no dot, so VMs of two
+  hosts on one port do not collide; ssh asks the user about it the first time.
 - `Y` is not offered on a remote row in this release.
 
 ### D7. When a host cannot be shown (O6)
