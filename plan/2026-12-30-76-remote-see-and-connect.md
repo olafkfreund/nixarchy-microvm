@@ -317,6 +317,14 @@ versions. No other format changes.
 - 4: `offscreen r4: hosts file with a comment, unreadable, read-only, in a read-only folder` → each refused with its reason, bytes unchanged, nothing turned on
 - 5: `offscreen r1 and r4, real view, keys and mouse` → 40 and 14 ok, 0 bad; older checks 28 and 19 ok, 0 bad
 - 6: `node tests/run.js` → 274 passed, 0 failed (the key table test included); `nix flake check` → all checks passed; `--all-systems --no-build` → rc 0
+- 7 red: `offscreen r1 against the throwaway sshd` → TypeError "Cannot call method 'indexOf' of undefined": a remote view had no forwarding list (fixed in steps 4 and 5)
+- 7: `offscreen r5, 30 s of polling` → 1 login, 48 reads, one socket while shown, none after closing; r6 the same through a `ProxyJump`
+- 7: `offscreen r2` → refused login, unknown key, changed key, unreachable: the right message each, no second try in 3.3 s; a configuration with fork, no session, quiet logs, forwarding and its own shared connection still works and leaves no socket
+- 7: `offscreen r3` → missing nixarchy, old nixarchy, noisy login shell, cut connection: named; rows kept and marked; no retry in 6.5 s
+- 7: `offscreen r4` → 0 ssh calls with a host on but not picked; `h` stays inside a question; a form left open is refused and keeps its text
+- 7: `offscreen r7` → every letter and digit and every footer button on a remote row during a local restart: the far side got only the five table commands, the restart finished; close during login, reopen, A-B-A; with the server frozen the view answered in 85 ms and a local start completed
+- 7: `offscreen r8` → a frozen host is given up on after 14.6 s, `u` gets it back
+- 7: `permanent console argv through one test server to a second, with Host localhost remapped` → exit 0, ran on the second
 
 ## Review triage
 
