@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 72
 spec: spec/2026-12-30-72-review-findings.md
 tiers:
