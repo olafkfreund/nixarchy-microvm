@@ -268,6 +268,7 @@ None yet.
 - 1: `node tests/run.js` → 238 passed, 2 failed before the change (O3, O4); 240 passed, 0 failed after
 - 2: `node tests/run.js` → 240 passed, 4 failed before the change (O5, O6); 244 passed, 0 failed after. Four older action lists gained `duplicate` and `copySsh` only
 - 3: `node tests/run.js` → 244 passed, 5 failed before the change (O2, O7, O8, O9); 249 passed, 0 failed after
+- 4: `git grep -c 'Qt.darker\|opacity: 0.65\|? 0.7 :\|? 0.45 :' -- '*.qml'` → no match; `nix flake check` → all checks passed; `qmllint` → no syntax errors
 
 ## Review triage
 

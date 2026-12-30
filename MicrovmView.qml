@@ -14,7 +14,10 @@ FocusScope {
 
   property color foreground: Commons.Color.foreground
   property string fontFamily: Style.font.family
-  readonly property color dim: Qt.darker(foreground, 1.5)
+  readonly property color dim: {
+    var c = Model.secondaryText(foreground, Commons.Color.popups.background)
+    return Qt.rgba(c.r, c.g, c.b, 1)
+  }
 
   // KeyboardPanel focuses this directly: handing it the FocusScope instead
   // would restore whichever child held focus last, stale filter field included.
@@ -795,6 +798,7 @@ FocusScope {
           covered: root.helpOpen
           hostHome: MicrovmState.home
           foreground: root.foreground
+          dim: root.dim
           fontFamily: root.fontFamily
           fontSize: root.fontSize
           surface: root.surface
@@ -952,8 +956,7 @@ FocusScope {
             text: "enter write it   esc back to the form"
               + (reviewScroll.contentY + reviewScroll.height < reviewScroll.contentHeight ? "   ↓ more" : "")
             textFormat: Text.PlainText
-            color: root.foreground
-            opacity: 0.65
+            color: root.dim
             font.family: root.fontFamily
             font.pixelSize: root.fontSize.caption
           }
@@ -1161,8 +1164,7 @@ FocusScope {
             horizontalAlignment: Text.AlignRight
             text: "space source   tab next   enter import   C clear all   esc back"
             textFormat: Text.PlainText
-            color: root.foreground
-            opacity: 0.65
+            color: root.dim
             font.family: root.fontFamily
             font.pixelSize: root.fontSize.caption
             elide: Text.ElideLeft
@@ -1178,6 +1180,7 @@ FocusScope {
           running: MicrovmState.streaming
           exitCode: MicrovmState.streamExit
           foreground: root.foreground
+          dim: root.dim
           fontFamily: root.fontFamily
           fontSize: root.fontSize
           onBackRequested: root.setMode("list")
@@ -1195,6 +1198,7 @@ FocusScope {
           cursorActive: root.cursorActive
           cursorFromKeyboard: root.cursorFromKeyboard
           foreground: root.foreground
+          dim: root.dim
           fontFamily: root.fontFamily
           fontSize: root.fontSize
           cards: root.view === "overview"
@@ -1382,8 +1386,7 @@ FocusScope {
               : root.mode !== "list" ? ""   // the form, review and log name their own keys
               : "? keys   c create" + (root.listActions.assist ? "   i describe" : "") + (root.listActions.apply ? "   a apply" : "") + "   esc close"
             textFormat: Text.PlainText
-            color: root.foreground
-            opacity: 0.65
+            color: root.dim
             font.family: root.fontFamily
             font.pixelSize: root.fontSize.caption
           }
@@ -1397,6 +1400,7 @@ FocusScope {
       z: 5
       opened: root.helpOpen
       foreground: root.foreground
+      dim: root.dim
       background: Commons.Color.popups.background
       fontFamily: root.fontFamily
           fontSize: root.fontSize

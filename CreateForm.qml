@@ -28,7 +28,7 @@ FocusScope {
   property color foreground: Commons.Color.foreground
   property string fontFamily: Style.font.family
   property var fontSize: ({ caption: Style.font.caption, body: Style.font.body, display: Style.font.display, iconSmall: Style.font.iconSmall, icon: Style.font.icon })
-  readonly property color dim: Qt.darker(foreground, 1.5)
+  property color dim: foreground   // the view computes it (Model.secondaryText)
 
   // A disposable form is created straight away; a permanent one goes to the
   // review first, which is the view's to draw.
@@ -391,7 +391,6 @@ FocusScope {
 
             width: fieldsColumn.width
             implicitHeight: body.implicitHeight + Style.spacing.sm * 2
-            opacity: inert ? 0.45 : 1.0
 
             CursorSurface {
               anchors.fill: parent
@@ -506,7 +505,7 @@ FocusScope {
                 visible: fieldItem.takesText
                 width: parent.width
                 enabled: !fieldItem.inert
-                foreground: root.foreground
+                foreground: fieldItem.inert ? root.dim : root.foreground
                 font.family: root.fontFamily
                 font.pixelSize: root.fontSize.caption
                 placeholderText: fieldItem.modelData.hint || ""
@@ -617,8 +616,7 @@ FocusScope {
         return move + go + "   esc cancel"
       }
       textFormat: Text.PlainText
-      color: root.foreground
-      opacity: 0.65
+      color: root.dim
       font.family: root.fontFamily
       font.pixelSize: root.fontSize.caption
     }

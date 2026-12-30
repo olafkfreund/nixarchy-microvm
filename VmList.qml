@@ -38,7 +38,7 @@ Item {
   property string fontFamily: Style.font.family
   property var fontSize: ({ caption: Style.font.caption, body: Style.font.body, display: Style.font.display, iconSmall: Style.font.iconSmall, icon: Style.font.icon })
 
-  readonly property color dim: Qt.darker(foreground, 1.5)
+  property color dim: foreground   // the view computes it (Model.secondaryText)
   readonly property int count: rowModel.count
 
   // Fixed from the font sizes: name, template, status, uptime/memory and
@@ -203,7 +203,6 @@ Item {
 
     hasCursor: root.cursorActive && rowIndex === root.cursorIndex
     foreground: root.foreground
-    opacity: card.rowPending ? 0.7 : 1.0
 
     MouseArea {
       id: cardMouse
@@ -397,7 +396,6 @@ Item {
     foreground: root.foreground
     implicitHeight: rowContent.implicitHeight + Style.spacing.xxl
     height: implicitHeight
-    opacity: rowSurface.rowPending ? 0.7 : 1.0
 
     MouseArea {
       id: rowMouse

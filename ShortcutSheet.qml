@@ -17,7 +17,7 @@ Item {
   property string fontFamily: Style.font.family
   property var fontSize: ({ caption: Style.font.caption, body: Style.font.body, display: Style.font.display, iconSmall: Style.font.iconSmall, icon: Style.font.icon })
 
-  readonly property color dim: Qt.darker(foreground, 1.5)
+  property color dim: foreground   // the view computes it (Model.secondaryText)
 
   // byEnter: that Enter's auto-repeat must not reach what the sheet covered.
   signal dismissed(bool byEnter)
