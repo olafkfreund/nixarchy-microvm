@@ -269,6 +269,11 @@ the previous release, whose parser already accepts them.
   second fix has not been seen live.
 - Step 8 not done yet: the help sheet over a review and over an assist reply, and
   the refresh button re-reading presets. The control request went unanswered.
+- O4 has no Evidence line: its half about Enter behind the help sheet still
+  needs the live check named above.
+- B16's reason was wrong: nixarchy also accepts `stop -- <name>` for an
+  old-style name. The hint and the guide now name it for a running VM. The row
+  still offers only `y`.
 - `AGENTS.md` changed too, one sentence: its preset rule named the one function
   that read the folder, and there are two now.
 
@@ -288,6 +293,14 @@ the previous release, whose parser already accepts them.
 - 8: `p1 edit open, line replaced by nixarchy-pkg opt replace, then submit` → "p1 changed since you opened this form: close it and edit again"; the newer line stayed
 - 8: `filter t2, clear, esc, t` → acted on the highlighted row, t1; click from Template into Shares, then Enter → submitted; cold {"create":true} opened the form, also after a help probe slowed to 6 s; v pressed during that probe → no form
 - 8: `diff of apps.nix, services.nix and shell.json with the copies` → identical; t1, t2 and p1 removed; the owner's plugin link restored; bar healthy
+- 8: `node tests/run.js` → 237 passed, 1 failed before the Codex fixes in c8d9a7c; 238 passed, 0 failed after. `nix flake check` → all checks passed
+- O1: `node tests/run.js` → B1 cases pass; the commands seen live in step 8 carried the same flags
+- O2: `node tests/run.js` → B2 cases pass (emitter, parser and form)
+- O3: `node tests/run.js` → B3 cases pass; the stale edit of p1 was refused live in step 8
+- O5: `node tests/run.js` → B6 to B9 cases pass
+- O6: `node tests/run.js` → B10 to B16 cases pass; live in step 8 except the refresh button re-reading presets
+- O7: `node tests/run.js` → U1 case passes, not seen on a real host; U2 and U3 were real and are fixed (step 6)
+- O8: the red lines above, one for each step that changed Model.js
 
 ## Review triage
 
@@ -299,3 +312,11 @@ the previous release, whose parser already accepts them.
 - codex r1 F5 the stale-edit check compares trimmed lines => fixed (step 1 raw; reproduced here)
 - codex r1 F6 a remembered create request survives v and the filter; row keys stay inert after filtering on a fresh open => fixed (step 5; the second half is by design: with no active cursor nothing is highlighted, so highlight and keys agree)
 - codex r1 F7 the first pending state has a prototype, and a name starting with - reaches wl-copy as an option => fixed (step 4; both reproduced here)
+- codex-diff r1: 7 findings
+- codex-diff r1 F1 [blocker] the help sheet and preset refresh checks of step 8 have not been run => deferred: #72, needed before the merge
+- codex-diff r1 F2 a failed pending read clears the sync that is still due => fixed (c8d9a7c)
+- codex-diff r1 F3 the pending marker of a machine whose name starts with an underscore is dropped => fixed (c8d9a7c; reproduced here)
+- codex-diff r1 F4 an applied machine is called stopped before the units have been read => fixed (c8d9a7c)
+- codex-diff r1 F5 choosing a row with the pointer does not drop a remembered create request => fixed (c8d9a7c)
+- codex-diff r1 F6 a host profile name over 64 characters is refused => fixed (c8d9a7c; reproduced here)
+- codex-diff r1 F7 the guide says removal is the only command for an old-style name => fixed (c8d9a7c; confirmed in nixarchy-vm)
