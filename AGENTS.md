@@ -40,7 +40,7 @@ form, never for an action.
 | `qmldir` | Declares `MicrovmState` a singleton, so the bar and the menu share one instance. |
 | `MicrovmState.qml` | Data, polling, the upstream verdict, the operation lock, the stream log, the agent call, and every `Process`. |
 | `MicrovmView.qml` | Interaction: modes (list / form / review / log), cursor, filter, confirmations, keys. Shared by both surfaces. |
-| `VmList.qml`, `CreateForm.qml`, `LogView.qml`, `ShortcutSheet.qml` | Drawing pieces used by the view. |
+| `VmList.qml`, `CreateForm.qml`, `LogView.qml`, `ShortcutSheet.qml`, `StepBar.qml` | Drawing pieces used by the view. |
 | `Panel.qml` | The bar widget host: glyph, `KeyboardPanel` popup, and IPC target `nixarchy.microvm.bar`. |
 | `Menu.qml` | The menu host (manifest kind `menu`). A full-screen, undimmed layer that only catches a click outside the card; the card is sized and placed from the focused screen (`Model.menuGeometry`). |
 | `manifest.json` | Plugin id `nixarchy.microvm`, kinds `menu` + `bar-widget`, settings schema. No `keepLoaded`: the view loads on first open. |

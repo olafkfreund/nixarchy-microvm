@@ -91,8 +91,8 @@ Middle-click refreshes.
 The popup lists your VMs, running ones first. Each row shows:
 - a state dot: filled when running, hollow when stopped, red when failed;
 - the name and a badge saying *disposable* or *permanent*;
-- the template, and where the VM comes from when that matters (*declared in
-  your flake*, or *apps.nix, edited by hand*);
+- the template, where the VM comes from when that matters (*declared in
+  your flake*, or *apps.nix, edited by hand*), and a permanent VM's SSH port;
 - the state: *stopped*, *not built yet*, *pending apply*, *removed, pending
   apply*. With nixarchy.pkg installed, a permanent VM that is applied but not
   loaded by systemd says *stopped*, and `s` starts it.
@@ -105,6 +105,13 @@ terminal, `nixarchy vm stop -- <name>` stops it and keeps its files, and
 Buttons on the right of each row do the same as the keys. A key that does not
 apply to a row is not there, and the line above the footer says why, for
 example "enter: set an SSH port and key to get a console".
+
+Under the list, the footer shows:
+- the keys that work on the highlighted VM;
+- how many VMs there are, how many run, and how many are hidden;
+- the general keys, as buttons: create, sort, close and so on.
+
+The plus button at the top opens the create form.
 
 ### Size and text
 
@@ -263,6 +270,29 @@ not force it, and `n` or Escape dismiss it. The plugin never forces a VM down
 without that answer. A failed stop inside `r` or `x` offers only the forced
 stop: afterwards, `s` starts it again and `x` deletes it. Giving up with `X` offers nothing.
 
+### Another one like it
+
+Press `d` on a VM, or its button. The create form opens with that VM's kind,
+template and shares, and for a permanent VM its start at boot, memory, cores
+and SSH key. The name is the next free one (`web` gives `web-2`), and a
+permanent VM gets the next free SSH port. Change what you like, then create it
+as usual. The disk, the secrets and the signing agents are not copied.
+
+`d` is not offered where the settings cannot be read in full: a VM declared in
+your flake, a line edited by hand, or a VM with shares on a nixarchy too old to
+protect them.
+
+### Hide, sort and copy the SSH command
+
+- `z` shows running VMs only, and again all of them. The footer counts the
+  hidden ones. It starts from the `showStopped` setting.
+- `n` sorts by name, and again puts running VMs first.
+- `Y` on a running permanent VM copies the `ssh` command that Enter runs, to
+  paste in a terminal of your own. It names the key file, never its contents.
+
+`z` and `n` apply to the popup and the menu alike and last until the shell
+restarts.
+
 ### Restart and logs
 
 `r` on a disposable VM stops it, waits for it to be gone, and runs it again,
@@ -272,8 +302,8 @@ work the same as on a permanent VM.
 ### Secrets
 
 1. Select a disposable VM and press `t`.
-2. Press Space or `←` `→` on **Source** to pick 1Password, a file, or typed in
-   a terminal, fill the name and the reference (an `op://` pointer or a file
+2. Press Space or `←` `→` on **Source**, or click one, to pick 1Password, a
+   file, or typed in a terminal, fill the name and the reference (an `op://` pointer or a file
    path), and press Enter.
 3. For 1Password and a file, `nixarchy-vm` reads the value itself; for typed, a
    terminal opens and you type it there. The plugin never sees the value. The
@@ -422,7 +452,8 @@ with every tool switched off and a strict JSON schema for the answer, and
 fills the form from what comes back: the kind, the name, the template, and for
 a permanent VM the memory, cores, port and shares (turning **SSH and shares**
 on when it sets a port or shares). Its short reasoning appears
-under the field.
+under the field, and the cursor goes to the name. Enter there creates the VM, so
+it does nothing for the first moment.
 
 What it cannot do:
 - run anything, read your files, or reach the network: the call has no tools;
@@ -460,6 +491,11 @@ list to read them again, and open the form again.
 
 **Nothing happens on a key.** A command is missing (see Requirements), or the
 key does not apply to that row: the line above the footer says why.
+
+**"May be out of date: the last check of … failed".** The list shows what the
+last good check found. The line goes away after the next one that works; press
+`u` to check now. If it stays, run `nixarchy vm list` or
+`systemctl list-units 'microvm@*'` in a terminal to see the error.
 
 **A row says "pending apply" or "removed, pending apply".** Its line in
 `apps.nix` was added, changed or removed, and the system has not been rebuilt

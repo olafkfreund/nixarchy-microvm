@@ -188,3 +188,16 @@ test("O9: Enter right after an agent reply is ignored, and works again soon", ()
   eq(Model.enterTooSoon(1000, 900), false)   // the clock went back
   eq(Model.enterTooSoon(0, 300), false)      // no reply yet
 })
+
+test("O10: every key a row or the footer names is on the ? sheet and in the README", () => {
+  const readme = require("fs").readFileSync(require("path").join(__dirname, "../../README.md"), "utf8")
+  const table = readme.slice(readme.indexOf("### The list"), readme.indexOf("### A question"))
+  const inReadme = table.split("\n").filter(l => l.startsWith("| `")).map(l => l.split("|")[1]).join(" ").match(/`[^`]+`/g).map(k => k.slice(1, -1))
+  const onSheet = Model.SHORTCUTS.filter(s => ["Move", "VM", "All VMs", "Panel"].includes(s.group)).map(s => s.keys.split(/\s+/)).flat()
+  const every = { create: true, assist: true, presetPick: true, apply: true }
+  const named = EVERY.map(r => Model.actionsFor(r, ALL).map(a => a.key)).flat().concat(Model.listLegend(every, { log: true }).map(e => e.key))
+  for (const key of new Set(named)) {
+    ok(onSheet.includes(key), key + " is not on the ? sheet")
+    ok(inReadme.includes(key), key + " is not in the README")
+  }
+})

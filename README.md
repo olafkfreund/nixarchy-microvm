@@ -79,6 +79,10 @@ as sharp as everything else.
 The same list is on the `?` sheet inside the panel (`Model.SHORTCUTS`). A key
 that does not apply to the row under the cursor (its kind, its state, or a
 feature this host does not have) is simply absent, and the footer says why.
+The footer also lists the keys that work on the highlighted VM.
+
+Everything can be done with the mouse too: each form, review and pane has a
+button for every step, and the footer's keys are buttons.
 
 ### The list
 
@@ -100,7 +104,9 @@ was, on whichever row moves up into the slot.
 | `l` | Follow its journal in a terminal (disposable: its log) |
 | `m` | Edit it: the template, or every field of a permanent VM |
 | `x` | Delete it (stops a running disposable VM first; a permanent VM's state directory is kept) |
+| `d` | New VM with the same settings: the form opens filled in, under the next free name. Not its disk, its secrets or its signing agents |
 | `y` | Copy its name |
+| `Y` | Copy the SSH command of a running permanent VM, the one `enter` runs |
 | `t` | Its secrets: import one, or clear them (disposable) |
 | `c` | Create a new VM (opens at the name; a disposable VM's name is pre-filled, so `c` then `enter` gives a running VM) |
 | `p` | Then `1`-`9`: create from that preset (any other key cancels; absent when there are no presets) |
@@ -110,6 +116,8 @@ was, on whichever row moves up into the slot.
 | `o` | Show the build log |
 | `u` | Refresh now |
 | `v` | Switch between the list and the overview |
+| `z` | Show running VMs only, or all of them. Until the shell restarts, in both surfaces |
+| `n` | Sort by name, or running first. Until the shell restarts, in both surfaces |
 | `tab` `shift+tab` | Switch to the next / previous bar panel |
 | `X` | Give up on a change that has been running over a minute |
 | `?` | Show this list |
@@ -137,12 +145,12 @@ terminal, and Ctrl-] leaves it running.
 | --- | --- |
 | `tab` `↓` / `shift+tab` `↑` | Next / previous field |
 | `↓` on Template or SSH key | Into the list; `enter` picks, `esc` goes back |
-| `space` | Flip a switch or the kind |
+| `space` | Flip a switch or the kind (or click its mark; a click on the label only selects it) |
 | `1`-`9` | On the preset row: fill the form from that preset; replaces what you typed |
 | `j` `k` | Move between fields; on a text field they type, so use `tab` |
 | `enter` | Create, or review a permanent VM's line |
 | `j` `k` `↑` `↓` | In the review: scroll the line |
-| `enter` on Describe | Ask the agent; `esc` cancels the call |
+| `enter` on Describe | Ask the agent; `esc` cancels the call. The cursor then goes to the name, and Enter does nothing for a moment so you can look first |
 | `esc` | Cancel |
 
 ### Secrets

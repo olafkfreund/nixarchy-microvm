@@ -285,6 +285,7 @@ reads everything this one leaves behind.
 - 5: `qmltestrunner` with the shell's own PanelKeyCatcher → before: `l` gives "move 1,0", `X` gives "delete"; with the forward: both reach the list, `x` still deletes, → still moves, and a blocked catcher passes neither
 - 6: `nix flake check` → all checks passed, `files-list` included; `qmllint` on the 9 QML files → no syntax errors
 - 6: the real view in an offscreen Quickshell, with stand-in commands and real mouse and key events → 47 checks passed (28 mouse, 19 keys). First run: 3 real failures (focus after an agent reply, twice; height changing with the highlight), fixed in this step
+- 7: `node tests/run.js` → 249 passed, 1 failed before the README change (`d` is not in the README); 250 passed, 0 failed after; `nix flake check` and `nix flake check --all-systems --no-build` → all checks passed
 
 ## Review triage
 
