@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 76
 author: olafkfreund
 ---
@@ -69,6 +69,9 @@ the panel says those VMs exist.
 - Host names stay on this machine: not in notifications, tests or captures.
 
 ## Open questions
+
+Approved 2026-12-30 with the recommended answers to 1, 2 and 3. Question 4 is
+still open and is needed only for the live check.
 
 1. **Where is "turned on" kept?** Recommended: a small file of the plugin's own
    under `~/.config/nixarchy/`, so hosts can be picked in the panel. The plugin
