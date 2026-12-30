@@ -267,10 +267,8 @@ the previous release, whose parser already accepts them.
 - Step 8 found two leftovers, fixed with it: a red "checking nixarchy…" that
   stayed after the check, and the refusal text shown on the reopened edit. The
   second fix has not been seen live.
-- Step 8 not done yet: the help sheet over a review and over an assist reply, and
-  the refresh button re-reading presets. The control request went unanswered.
-- O4 has no Evidence line: its half about Enter behind the help sheet still
-  needs the live check named above.
+- Step 8 was done in two sittings; the second ran the build of c8d9a7c and
+  covered the help sheet and the refresh button.
 - B16's reason was wrong: nixarchy also accepts `stop -- <name>` for an
   old-style name. The hint and the guide now name it for a running VM. The row
   still offers only `y`.
@@ -298,9 +296,13 @@ the previous release, whose parser already accepts them.
 - O2: `node tests/run.js` → B2 cases pass (emitter, parser and form)
 - O3: `node tests/run.js` → B3 cases pass; the stale edit of p1 was refused live in step 8
 - O5: `node tests/run.js` → B6 to B9 cases pass
-- O6: `node tests/run.js` → B10 to B16 cases pass; live in step 8 except the refresh button re-reading presets
+- O6: `node tests/run.js` → B10 to B16 cases pass; live in step 8
 - O7: `node tests/run.js` → U1 case passes, not seen on a real host; U2 and U3 were real and are fixed (step 6)
 - O8: the red lines above, one for each step that changed Model.js
+- 8: `review of p1 open, help opened with the mouse, Enter` → only the sheet closed; the review stayed and apps.nix kept its modification time
+- 8: `assist asked, help opened with the mouse, reply arrived under the sheet, Enter` → only the sheet closed; the form was filled in and no VM was created
+- 8: `preset file added while the menu was open, then p` → nothing; after a click on refresh, p showed "1 zz-live-check"
+- O4: `node tests/run.js` → B4 and B5 cases pass; Enter behind the help sheet checked live as above
 
 ## Review triage
 
@@ -313,7 +315,7 @@ the previous release, whose parser already accepts them.
 - codex r1 F6 a remembered create request survives v and the filter; row keys stay inert after filtering on a fresh open => fixed (step 5; the second half is by design: with no active cursor nothing is highlighted, so highlight and keys agree)
 - codex r1 F7 the first pending state has a prototype, and a name starting with - reaches wl-copy as an option => fixed (step 4; both reproduced here)
 - codex-diff r1: 7 findings
-- codex-diff r1 F1 [blocker] the help sheet and preset refresh checks of step 8 have not been run => deferred: #72, needed before the merge
+- codex-diff r1 F1 [blocker] the help sheet and preset refresh checks of step 8 have not been run => fixed (run live on the build of c8d9a7c, see Evidence 8)
 - codex-diff r1 F2 a failed pending read clears the sync that is still due => fixed (c8d9a7c)
 - codex-diff r1 F3 the pending marker of a machine whose name starts with an underscore is dropped => fixed (c8d9a7c; reproduced here)
 - codex-diff r1 F4 an applied machine is called stopped before the units have been read => fixed (c8d9a7c)
