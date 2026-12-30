@@ -261,7 +261,8 @@ None yet.
 
 ## Evidence
 
-None yet.
+- 1 red: `node tests/run.js` → 221 passed, 5 failed (B1 to B5 in tests/model/december.test.js)
+- 1: `node tests/run.js` → 226 passed, 0 failed
 
 ## Review triage
 

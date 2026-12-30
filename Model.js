@@ -387,7 +387,7 @@ function parseMachineLines(text) {
     var body = line.substring(0, marker.index)
     var assign = body.match(/^\s*programs\.nixarchy\.services\.microvm\.machines\.([A-Za-z0-9_-]+)\s*=\s*([\s\S]*?);\s*$/)
     var fields = assign && assign[1] === name ? parseMachineSnippet(assign[2]) : null
-    out.push({ name: name, ownership: fields && isNixAttrName(name) ? "managed" : "managed-unsupported", fields: fields, line: trim(line) })
+    out.push({ name: name, ownership: fields && isNixAttrName(name) ? "managed" : "managed-unsupported", fields: fields, line: trim(line), raw: line })
   }
   return out
 }
@@ -395,12 +395,13 @@ function parseMachineLines(text) {
 // `nixarchy-pkg pending`: {ok, neverApplied, count, changes: [{marker, …}]}.
 // A machine line's marker is "opt:<path>"; the service row's is ":microvm".
 function parsePending(raw) {
-  var out = { ok: false, neverApplied: false, machines: {}, service: false }
+  var out = { ok: false, neverApplied: false, machines: {}, service: false, writing: false }
   var obj = null
   try { obj = JSON.parse(String(raw || "")) } catch (e) { return out }
   if (!obj || obj.ok !== true) return out
   out.ok = true
   out.neverApplied = obj.neverApplied === true
+  out.writing = obj.writing === true
   var changes = obj.changes && typeof obj.changes.length === "number" ? obj.changes : []
   for (var i = 0; i < changes.length; i++) {
     var marker = String((changes[i] || {}).marker || "")
@@ -411,6 +412,13 @@ function parsePending(raw) {
     }
   }
   return out
+}
+
+// Whether what is queued is unknown: no nixarchy.pkg to ask, no good reply yet,
+// a stale one, a read still due, or a write or an apply running right now.
+function pendingUnsure(state) {
+  var s = state || {}
+  return !s.pkgScript || !s.pending || s.pending.ok !== true || s.pending.writing === true || s.stale === true || s.sync === true
 }
 
 // ---------------------------------------------------------------- rows
@@ -441,7 +449,8 @@ function baseRow(kind, name) {
     shares: "",
     secrets: [],
     timing: null,
-    line: ""
+    line: "",
+    raw: ""
   }
 }
 
@@ -474,6 +483,7 @@ function permanentRows(units, machines, pending) {
     fromLine[row.name] = true
     row.ownership = list[m].ownership
     row.line = list[m].line
+    row.raw = list[m].raw || ""
     var f = list[m].fields
     if (f) {
       row.template = f.template
@@ -741,6 +751,7 @@ function reviewCommandLines(argvs, snippet) {
 function focusTarget(state) {
   var s = state || {}
   if (s.confirmOpen) return "confirm"
+  if (s.helpOpen) return "help"
   if (s.mode === "log" || s.mode === "form" || s.mode === "review" || s.mode === "secrets" || s.mode === "forwarding") return s.mode
   return "list"
 }
@@ -1174,6 +1185,7 @@ function formFromRow(row) {
   f.name = row.name
   f.template = row.template || "shell"
   if (row.kind === "permanent") {
+    f.baseLine = String(row.raw || "")
     f.autostart = row.autostart !== false
     f.memory = String(row.memory || "1024")
     f.cores = String(row.cores || "1")
@@ -1183,6 +1195,16 @@ function formFromRow(row) {
     f.advanced = !!(f.sshPort || f.sshKey || f.shares)
   }
   return f
+}
+
+// Why an open edit may no longer be written, or "": it replaces the whole line,
+// so the line must still be the exact one the form was opened on.
+function editConflict(form, rows) {
+  var f = form || {}
+  if (f.kind !== "permanent" || f.editing !== true) return ""
+  var row = rowByName(rows, "permanent", trim(f.name))
+  return row && row.ownership === "managed" && row.raw === f.baseLine ? ""
+    : trim(f.name) + " changed since you opened this form: close it and edit again"
 }
 
 // {ok, errors: {field: text}, warnings: {field: text}}. An error blocks the
@@ -1233,9 +1255,8 @@ function validateForm(form, rows, templates, hostHome, stateDir, features) {
   if (kind === "permanent" || (features && features.shares && f.editing !== true)) {
     var shares = parseShares(f.shares, hostHome, kind, stateDir)
     if (shares.error) errors.shares = shares.error
-    else if (kind === "permanent" && features && features.shares !== true
-        && shares.shares.some(function(share) { return !share.readOnly }))
-      errors.shares = "this nixarchy has no read-write shares; update nixarchy"
+    else if (kind === "permanent" && features && features.shares !== true && shares.shares.length)
+      errors.shares = "this nixarchy cannot protect shares; update nixarchy"
   }
 
   var ok = true
@@ -1294,7 +1315,7 @@ function machineSnippet(form, rows, templates, hostHome, stateDir, features) {
   for (var i = 0; i < shares.length; i++) {
     var share = shares[i]
     list.push("{ source = " + nixString(share.source) + "; mountPoint = " + nixString(share.mountPoint)
-      + "; tag = " + nixString(tags[i]) + ";" + (share.readOnly ? "" : " readOnly = false;") + " }")
+      + "; tag = " + nixString(tags[i]) + "; readOnly = " + (share.readOnly ? "true" : "false") + "; }")
   }
   parts.push("shares = [ " + (list.length ? list.join(" ") + " " : "") + "];")
   var key = normalizeSshKey(f.sshKey)
@@ -1385,13 +1406,18 @@ var FORM_FIELDS = [
 // What this nixarchy's help text offers beyond the baseline verdict.
 function upstreamFeatures(helpText) {
   var text = String(helpText || "")
-  var run = /^[ \t]*nixarchy vm run[ \t]+(?:--detach|\[--detach\])[ \t]+((?:\[--[^\[\]\s]+\][ \t]+)*)<name>(?:[ \t]{2,}[^\r\n]*)?[ \t]*\r?$/m.exec(text)
+  var run = /^[ \t]*nixarchy vm run[ \t]+(?:--detach|\[--detach\])[ \t]+((?:\[--[^\[\]\s]+(?: [^\[\]\s]+)?\][ \t]+)*)<name>(?:[ \t]{2,}[^\r\n]*)?[ \t]*\r?$/m.exec(text)
   var options = run ? tokens(run[1]) : []
   var features = {
     shares: /--share\b/.test(text),
     secrets: /vm secret import/.test(text),
     forwarding: FORWARDING_LANES.filter(function(lane) { return options.indexOf("[--" + lane + "-agent]") !== -1 })
   }
+  // Wherever the help names them, so an unknown layout cannot lose them: the
+  // nixarchy that has these flags forwards both agents to a nixarchy-clone
+  // unless told not to.
+  var off = FORWARDING_LANES.filter(function(lane) { return new RegExp("--no-" + lane + "-agent\\b").test(text) })
+  if (off.length) features.noForwarding = off
   if (/^[ \t]*nixarchy vm stop-agents(?:[ \t]{2,}[A-Za-z][^\r\n]*)?[ \t]*\r?$/m.test(text))
     features.stopAgents = true
   // nixarchy#2121; the description may follow on the same line or the next.
@@ -1611,18 +1637,28 @@ function consoleArgv(name) {
   return appId ? tui(appId, ["nixarchy-vm", "console", name]) : null
 }
 
-function runDetachArgv(name) {
-  return isReportedName(name) ? ["nixarchy-vm", "run", "--detach", name] : null
+// Every lane by name: on when picked, off when not and the host has the flag.
+function forwardingFlags(selected, noLanes) {
+  var off = forwardingLanes(noLanes)
+  var out = []
+  FORWARDING_LANES.forEach(function(lane) {
+    if (selected.indexOf(lane) !== -1) out.push("--" + lane + "-agent")
+    else if (off.indexOf(lane) !== -1) out.push("--no-" + lane + "-agent")
+  })
+  return out
 }
 
-function runForwardingArgv(name, selectedLanes, supportedLanes) {
+function runDetachArgv(name, noLanes) {
+  return isReportedName(name) ? ["nixarchy-vm", "run", "--detach"].concat(forwardingFlags([], noLanes), [name]) : null
+}
+
+function runForwardingArgv(name, selectedLanes, supportedLanes, noLanes) {
   if (typeof name !== "string" || trim(name) !== name || !isReportedName(name)) return null
   var selected = forwardingLanes(selectedLanes)
   var supported = forwardingLanes(supportedLanes)
   if (!selected.length || selected.length !== selectedLanes.length ||
       selected.some(function(lane) { return supported.indexOf(lane) === -1 })) return null
-  var flags = selected.map(function(lane) { return "--" + lane + "-agent" })
-  return ["nixarchy-vm", "run", "--detach"].concat(flags, [name])
+  return ["nixarchy-vm", "run", "--detach"].concat(forwardingFlags(selected, noLanes), [name])
 }
 
 function stopVmArgv(name) {
@@ -1774,7 +1810,7 @@ function submitArgvs(form, rows, templates, hostHome, stateDir, state) {
   var s = state || {}
   if (!s.upstreamOk) return null
   if (f.kind === "permanent") {
-    if (permanentBlocked(f, s)) return null
+    if (permanentBlocked(f, s) || editConflict(f, rows)) return null
     var snippet = machineSnippet(f, rows, templates, hostHome, stateDir, s)
     if (!snippet || !s.pkgScript) return null
     if (f.editing === true) {
@@ -1801,7 +1837,7 @@ function action(verb, key, glyph, tooltip, danger, enabled) {
 }
 
 // The one place a key's applicability is decided. `state` is
-// {mutating, upstreamOk, pkgScript, pendingSync, forwarding}.
+// {mutating, upstreamOk, pkgScript, pendingUnsure, forwarding}.
 // A verb that does not apply to the row is absent; one that only waits
 // for the lock is present and disabled. Console, logs and copy never lock.
 function actionsFor(row, state) {
@@ -1825,7 +1861,7 @@ function actionsFor(row, state) {
     out.push(action("remove", "x", Glyph.remove, "Delete, with its state  (x)", true, free))
   } else {
     var managed = row.ownership === "managed"
-    if (running && managed && trim(row.sshPort) && trim(row.sshKey) && !row.pending && !s.pendingSync) out.push(action("console", "enter", Glyph.console, "SSH into it  (enter)", false, true))
+    if (running && managed && trim(row.sshPort) && trim(row.sshKey) && !row.pending && !s.pendingUnsure) out.push(action("console", "enter", Glyph.console, "SSH into it  (enter)", false, true))
     if (row.runtime !== "none") {
       if (running) {
         out.push(action("restart", "r", Glyph.restart, "Restart  (r)", false, free))
@@ -1911,7 +1947,9 @@ function hiddenReason(row, state, verb) {
     if (row.ownership !== "managed") return "console only through SSH, and this VM's line is not managed here"
     if (!trim(row.sshPort) || !trim(row.sshKey)) return "set an SSH port and key to get a console"
     if (row.runtime !== "running") return "start it first"
-    if (row.pending || s.pendingSync) return "apply the queued change first"
+    if (row.pending) return "apply the queued change first"
+    if (s.pendingUnsure) return s.pkgScript ? "waiting for the pending changes to be read"
+      : "SSH needs the nixarchy.pkg plugin, which knows whether the port is applied"
   }
   if (verb === "edit" || verb === "remove") {
     if (row.ownership === "flake") return "declared in your flake; edit it there"

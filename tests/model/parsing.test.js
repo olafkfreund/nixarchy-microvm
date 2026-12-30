@@ -93,7 +93,7 @@ test("parseMachineLines keeps mixed share modes and the SSH key", () => {
 
 test("parsePending takes nixarchy-pkg's answer and nothing else", () => {
   const p = Model.parsePending(PENDING_JSON)
-  eq(p, { ok: true, neverApplied: false, machines: { p1: "added" }, service: true })
+  eq(p, { ok: true, neverApplied: false, machines: { p1: "added" }, service: true, writing: false })
   eq(Model.parsePending('{"ok":false,"error":"no apps.nix"}').ok, false)
   eq(Model.parsePending("").ok, false)
   eq(Model.parsePending("garbage").machines, {})

@@ -66,7 +66,7 @@ test("malformed reported forwarding lanes never become active row indicators", (
 
 test("forwarding argv requires distinct, supported selections and leaves ordinary argv plain", () => {
   const supported = Model.upstreamFeatures(HELP).forwarding
-  eq(Model.runDetachArgv("vm", supported), ["nixarchy-vm", "run", "--detach", "vm"])
+  eq(Model.runDetachArgv("vm", undefined), ["nixarchy-vm", "run", "--detach", "vm"])
   eq(Model.runForwardingArgv("vm", ["gpg", "ssh"], supported), ["nixarchy-vm", "run", "--detach", "--ssh-agent", "--gpg-agent", "vm"])
   eq(Model.runForwardingArgv("vm", ["gpg"], ["gpg"]), ["nixarchy-vm", "run", "--detach", "--gpg-agent", "vm"])
   const wrapped = { 0: "ssh", length: 1 }
