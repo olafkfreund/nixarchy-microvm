@@ -185,7 +185,7 @@ Title: **MicroVMs 1.1: your other machines in the same list, and a panel you can
 >   start.
 > - A read-only share is always written as read-only.
 > - An edit is refused if the VM's line changed since you opened the form.
-> - The `l` (log) and `X` (give up on a stuck stop) keys work.
+> - The `l` (log) and `X` (give up on a stuck change) keys work.
 >
 > ## Before you try it
 >
