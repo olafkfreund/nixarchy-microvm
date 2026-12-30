@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 74
 author: olafkfreund
 ---
@@ -81,7 +81,7 @@ The plugin is quick for someone who knows its keys. For everyone else:
 
 ## Open questions
 
-Each has a recommendation, which approval accepts unless you say otherwise.
+None left. Approved 2026-12-30 with the recommended answer to each:
 
 1. **Is the choice in O8 remembered?** Recommended: only until the shell
    restarts. Remembering it means writing `shell.json`, and saving that file
