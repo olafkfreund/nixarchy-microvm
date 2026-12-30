@@ -58,6 +58,9 @@ FocusScope {
   // What the agent said, drawn under the describe field.
   property string reasoning: ""
   property bool thinking: false
+  // The help sheet is over the form and holds the keyboard: an agent reply that
+  // lands now must not take it back. The view restores the focus on close.
+  property bool covered: false
   property string agentError: ""
   // The agent owner id MicrovmView uses, so pickPreset frees the same one.
   property string surface: ""
@@ -175,6 +178,7 @@ FocusScope {
   // left, and the next space would be typed into it. The sink holds the
   // keyboard instead; its keys bubble up to the handler below.
   function focusCurrent() {
+    if (root.covered) return
     var item = fieldRepeater.itemAt(root.fieldIndex)
     if (item && item.takesText) item.takeFocus()
     else keySink.forceActiveFocus()
@@ -275,6 +279,7 @@ FocusScope {
       return true
     }
     if (key === Qt.Key_Return || key === Qt.Key_Enter) {
+      if (event.isAutoRepeat) return true   // held since it closed the help sheet, say
       if (hasList && root.listIndex >= 0) { pick(root.listIndex); return true }
       if (root.current && root.current.key === "describe") {
         if (!root.thinking) root.describeRequested(String(root.form.describe || ""))

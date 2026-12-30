@@ -158,10 +158,13 @@ Singleton {
     aiAssist: root.aiAssist,
     schemaLoaded: root.schemaText !== "",
     serviceQueued: root.pending.service === true,
-    pendingSync: root.pendingSync,
+    // The console's gate: a port nobody can call applied is not offered.
+    pendingUnsure: Model.pendingUnsure({ pkgScript: root.pkgScript, pending: root.pending, stale: root.pendingStale, sync: root.pendingSync }),
     shares: root.helpFeatures.shares,
     secrets: root.helpFeatures.secrets,
     forwarding: root.forwardingHelpOk ? root.helpFeatures.forwarding : [],
+    // Not gated on the last probe: a failed one must not drop the off flags.
+    noForwarding: root.helpFeatures.noForwarding || [],
     stopAgents: root.forwardingHelpOk && root.helpFeatures.stopAgents === true,
     forceStop: root.forwardingHelpOk && root.helpFeatures.forceStop === true,
     servicesRow: root.serviceHeals ? true : root.servicesRow
@@ -306,8 +309,7 @@ Singleton {
   }
 
   onActiveChanged: {
-    if (active) { refresh(); readPresets() }
-    else pendingSync = false
+    if (active) { refresh(); readPresets() }   // a sync still due stays due while closed
   }
   onShowStoppedChanged: if (root.active || root.background) root.refresh()
 
@@ -423,14 +425,14 @@ Singleton {
   function start(row, thenConsole) {
     if (!allowed(row, "start")) return false
     if (row.kind === "permanent") return run([Model.unitArgv("start", row.name)], "starting", row.key)
-    if (!startStream(Model.runDetachArgv(row.name), "run " + row.name, row.name)) return false
+    if (!startStream(Model.runDetachArgv(row.name, root.featureState.noForwarding), "run " + row.name, row.name)) return false
     if (thenConsole === true) root.consoleAfter = Model.startedConsoleTarget(row.name)
     return true
   }
 
   function startForwarding(row, selected) {
     if (!allowed(row, "startForwarding")) return false
-    var argv = Model.runForwardingArgv(row.name, selected, root.featureState.forwarding)
+    var argv = Model.runForwardingArgv(row.name, selected, root.featureState.forwarding, root.featureState.noForwarding)
     return argv ? startStream(argv, "run " + row.name, row.name) : false
   }
 
@@ -472,7 +474,7 @@ Singleton {
   function submit(form, owner) {
     if (!root.featureState.upstreamOk) { root.lastError = root.upstreamError || "checking nixarchy…"; return false }
     var argvs = Model.submitArgvs(form, root.allRows, root.templates, root.home, root.vmStateDir, root.featureState)
-    if (!argvs) { root.lastError = Model.permanentBlocked(form, root.featureState) || "Nothing was written: the form or a needed feature is missing"; return false }
+    if (!argvs) { root.lastError = Model.permanentBlocked(form, root.featureState) || Model.editConflict(form, root.allRows) || "Nothing was written: the form or a needed feature is missing"; return false }
     var key = Model.rowKey(form.kind, form.name)
     var name = Model.startAfterCreate(form)
     if (!name) {
@@ -522,7 +524,7 @@ Singleton {
   function advance(decision) {
     if (root.next === null) return
     var step = decision
-    if (step.do === "stream") { deadlineTimer.stop(); waitTimer.stop(); root.beginStream(Model.runDetachArgv(step.name), "run " + step.name, true, step.name) }
+    if (step.do === "stream") { deadlineTimer.stop(); waitTimer.stop(); root.beginStream(Model.runDetachArgv(step.name, root.featureState.noForwarding), "run " + step.name, true, step.name) }
     else if (step.do === "rm") { deadlineTimer.stop(); waitTimer.stop(); root.launch(actionProcess, Model.rmVmArgv(step.name)) }
     else if (step.do === "stop") root.launch(actionProcess, Model.stopVmArgv(step.name))
     else if (step.do === "wait") waitTimer.restart()
@@ -940,8 +942,10 @@ Singleton {
         Qt.callLater(root.readPending)
         return
       }
-      if (code === 0) { root.pending = Model.parsePending(pendingOut.text); root.pendingStale = false }
-      else root.pendingStale = true
+      var reply = code === 0 ? Model.parsePending(pendingOut.text) : null
+      // Exit 0 can still say ok: false; either way the last value stays, as stale.
+      root.pendingStale = !(reply && reply.ok)
+      if (!root.pendingStale) root.pending = reply
       root.pendingSync = false
     }
   }
@@ -1025,7 +1029,10 @@ Singleton {
         optProbe.running = true
       }
     }
-    onLoadFailed: { root.pkgScript = ""; root.optReply = ""; root.pkgDone = true }
+    onLoadFailed: {
+      root.pkgScript = ""; root.optReply = ""; root.pkgDone = true
+      root.pending = ({ ok: false, machines: {}, service: false })   // its answer went with it
+    }
   }
 
   // The permanent machines this plugin may edit, straight from the file
@@ -1040,11 +1047,9 @@ Singleton {
       var contents = text()
       if (contents !== root.appsText) {
         root.appsText = contents
-        if (root.active && root.pkgScript) {
-          root.appsGen += 1
-          root.pendingSync = true
-          root.readPending()
-        }
+        root.appsGen += 1
+        root.pendingSync = true
+        root.readPending()
       }
       root.machines = Model.parseMachineLines(contents)
     }

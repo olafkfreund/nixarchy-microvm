@@ -123,6 +123,7 @@ FocusScope {
     closeConfirm()
   }
   property bool helpOpen: false
+  onHelpOpenChanged: Qt.callLater(root.focusForMode)
 
   property int cursorIndex: 0
   // The cursor's identity. cursorIndex is a cache of where this key currently
@@ -202,8 +203,9 @@ FocusScope {
   function focusForMode() {
     // A Qt.callLater can land after the view is destroyed, when the Model import is null.
     if (!Model) return
-    var target = Model.focusTarget({ mode: root.mode, confirmOpen: root.confirmOpen })
-    if (target === "log") logView.forceActiveFocus()
+    var target = Model.focusTarget({ mode: root.mode, confirmOpen: root.confirmOpen, helpOpen: root.helpOpen })
+    if (target === "help") helpSheet.forceActiveFocus()
+    else if (target === "log") logView.forceActiveFocus()
     else if (target === "form") createForm.focusCurrent()
     else if (target === "review") review.forceActiveFocus()
     else if (target === "secrets") secretSourceItem.forceActiveFocus()
@@ -550,8 +552,7 @@ FocusScope {
       }
       return
     }
-    if (key === "?") { root.helpOpen = !root.helpOpen; return }
-    if (root.helpOpen) { root.helpOpen = false; return }
+    if (key === "?") { root.helpOpen = true; return }
     if (key === "p") { if (root.listActions.presetPick) root.presetArmed = true; return }
     if (key === "/") { filterField.forceActiveFocus(); return }
     if (key === "u") { MicrovmState.refresh(); MicrovmState.readPresets(); return }
@@ -633,23 +634,20 @@ FocusScope {
 
       onMoveRequested: function(dx, dy) {
         if (root.presetArmed) { root.presetArmed = false; return }
-        if (root.helpOpen) { if (dy !== 0) helpSheet.scroll(dy); return }
         if (dy !== 0) root.moveCursor(dy)
       }
       onActivateRequested: {
         if (root.swallowEnter) return
         if (root.presetArmed) { root.presetArmed = false; return }
-        if (root.helpOpen) root.helpOpen = false
-        else root.keyAtCursor("enter")
+        root.keyAtCursor("enter")
       }
       onDeleteRequested: {
         if (root.presetArmed) { root.presetArmed = false; return }
-        if (!root.helpOpen && root.cursorActive && root.cursorRow) root.askRemove(root.cursorRow)
+        if (root.cursorActive && root.cursorRow) root.askRemove(root.cursorRow)
       }
       onCloseRequested: {
         if (root.presetArmed) { root.presetArmed = false; return }
-        if (root.helpOpen) root.helpOpen = false
-        else root.closeRequested()
+        root.closeRequested()
       }
       onTabRequested: function(direction) {
         if (root.presetArmed) { root.presetArmed = false; return }
@@ -768,6 +766,7 @@ FocusScope {
           templates: MicrovmState.templates
           sshKeys: MicrovmState.sshKeys
           features: root.features
+          covered: root.helpOpen
           hostHome: MicrovmState.home
           foreground: root.foreground
           fontFamily: root.fontFamily
@@ -816,7 +815,7 @@ FocusScope {
 
           Keys.onPressed: function(event) {
             if (event.key === Qt.Key_Escape) { root.setMode("form"); Qt.callLater(createForm.focusCurrent); event.accepted = true }
-            else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) { root.submitForm(root.reviewForm); event.accepted = true }
+            else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) { if (!event.isAutoRepeat) root.submitForm(root.reviewForm); event.accepted = true }
             else if (event.key === Qt.Key_J || event.key === Qt.Key_Down) { root.scrollReview(1); event.accepted = true }
             else if (event.key === Qt.Key_K || event.key === Qt.Key_Up) { root.scrollReview(-1); event.accepted = true }
           }
@@ -1382,7 +1381,10 @@ FocusScope {
       background: Commons.Color.popups.background
       fontFamily: root.fontFamily
           fontSize: root.fontSize
-      onDismissed: root.helpOpen = false
+      onDismissed: function(byEnter) {
+        if (byEnter) root.swallowEnter = true
+        root.helpOpen = false
+      }
     }
 
     ConfirmDialog {
