@@ -278,6 +278,13 @@ reads everything this one leaves behind.
   line of their own, as the overview cards do. They cut names to one letter.
 - After the diff review: the row legend stands above the hairline, outside the
   footer block, so a short screen can leave it out without a binding loop.
+- Step 8, done offscreen instead of on the desktop, with the shell's own
+  components and stand-in commands: presets, the secret source and Clear all by
+  mouse, the out-of-date note, a light theme, larger text, and the exact height
+  while the highlight moves. The owner's theme was not switched.
+- Step 8, not done: storing a made-up secret. The Import button opened the
+  terminal on the desktop, but typing there needed a second approval that nobody
+  answered. That part of the code is unchanged.
 
 ## Evidence
 
@@ -292,6 +299,19 @@ reads everything this one leaves behind.
 - 6: the real view in an offscreen Quickshell, with stand-in commands and real mouse and key events → 47 checks passed (28 mouse, 19 keys). First run: 3 real failures (focus after an agent reply, twice; height changing with the highlight), fixed in this step
 - 7: `node tests/run.js` → 249 passed, 1 failed before the README change (`d` is not in the README); 250 passed, 0 failed after; `nix flake check` and `nix flake check --all-systems --no-build` → all checks passed
 - 8: offscreen, before the live part: the note appears when the reads fail and goes away when they work again, with the rows kept; Create while another change runs → refused as busy, the form stays; pictures with flexoki-light and with everforest at text size 15 looked at
+- 8: on the desktop, real popup and menu: `t3` created by mouse, stopped as chosen (a click on the label selected, on the box changed it); `p1` edited through Review and Write it → one `opt replace`, 1536 in the line, not applied; `t1` duplicated as `t1-2` and cancelled; one real `claude` call, two Enters at the reply → no VM, the cursor on the name, a later Enter → `t4` only
+- 8: `z` and `n` set in the popup showed in the menu; Create in the popup while the menu restarted `t1` → "Busy: restarting t1", the form kept; `l` opened the log terminal
+- 8: teardown → `t1` to `t4` and `p1` removed; `apps.nix`, `services.nix` and `shell.json` identical to the copies, the owner's link back, bar healthy, no plugin warning in the shell log
+- O1: steps 5, 6 and 8 above
+- O2: Node tests on `rowLegend` and `listLegend`; step 8
+- O3: Node test on the icons
+- O4: Node test on 25 themes; pictures in step 8
+- O5: Node tests on `duplicateForm`; step 8
+- O6: Node test that reads the copied text back through `sh`
+- O7: Node test on `staleText`; step 8, offscreen
+- O8: Node tests on both orders and the hidden count; step 8
+- O9: Node test on `enterTooSoon`; step 8
+- O10: Node test on SHORTCUTS and the README
 
 ## Review triage
 
