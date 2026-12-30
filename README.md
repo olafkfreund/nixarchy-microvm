@@ -81,8 +81,10 @@ that does not apply to the row under the cursor (its kind, its state, or a
 feature this host does not have) is simply absent, and the footer says why.
 The footer also lists the keys that work on the highlighted VM.
 
-Everything can be done with the mouse too: each form, review and pane has a
-button for every step, and the footer's keys are buttons.
+The mouse can create, edit, review, ask the agent, handle secrets and follow a
+build: each has a button for every step, and so do the general keys in the
+footer. The highlighted VM's keys are text there; its buttons are on its row.
+Forcing a stuck VM down stays a keyboard answer on purpose.
 
 ### The list
 

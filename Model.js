@@ -352,6 +352,7 @@ function parseVmList(raw) {
       running: item.running === true,
       dir: sanitize(item.dir, 4096),
       shares: parseShareList(item.shares),
+      sharesUnread: !!item.shares && parseShareList(item.shares).length !== item.shares.length,
       secrets: parseSecretList(item.secrets),
       forwarding: item.running === true && Array.isArray(item.forwarding) ? forwardingLanes(item.forwarding) : [],
       owner: parseVmOwner(item.owner),
@@ -522,6 +523,7 @@ function disposableRows(vms) {
     row.owner = vms[i].owner || ""
     row.runtime = vms[i].running ? "running" : "stopped"
     row.shares = (vms[i].shares || []).map(function(s) { return s.host + ":" + s.guest + (s.mode === "rw" ? ":rw" : "") }).join(" ")
+    row.sharesUnread = vms[i].sharesUnread === true
     row.secrets = vms[i].secrets || []
     row.forwarding = vms[i].running === true ? vms[i].forwarding || [] : []
     row.timing = vms[i].timing || null
@@ -612,6 +614,10 @@ function mergeRows(rows, byName) {
 // Off lists only what runs: a failed VM counts as stopped here.
 function shownRows(rows, showStopped) {
   return showStopped ? rows : rows.filter(function(r) { return r.runtime === "running" })
+}
+
+function hiddenCount(rows, showStopped) {
+  return rows.length - shownRows(rows, showStopped).length
 }
 
 function rowNames(rows) {
@@ -797,6 +803,12 @@ function menuGeometry(screenW, screenH, minW, maxW, viewNaturalH, insetX, insetY
 function bodyBudget(total, chrome) {
   if (!(total > 0)) return 0
   return Math.max(0, total - chrome)
+}
+
+// Whether the row legend may keep its lines: on a screen too short for both, it
+// goes before the list drops under what it needs, or under least.
+function legendFits(total, chrome, natural, least) {
+  return !(total > 0) || bodyBudget(total, chrome) >= Math.min(natural, least)
 }
 
 // Which item owns the keyboard, as a function of state rather than of history.
@@ -1286,7 +1298,7 @@ function formFromRow(row) {
 // "web" gives web-2, "web-2" gives web-3: the next number no VM of that kind
 // has, or "" when that is not a name a new VM may have.
 function duplicateName(row, rows) {
-  var m = /^(.*?)(?:-([0-9]{1,6}))?$/.exec(row.name)
+  var m = /^(.*?)(?:-([0-9]{1,15}))?$/.exec(row.name)
   var n = m[2] ? Number(m[2]) + 1 : 2
   while (rowByName(rows, row.kind, m[1] + "-" + n)) n++
   return isVmName(m[1] + "-" + n, row.kind) ? m[1] + "-" + n : ""
@@ -1306,7 +1318,7 @@ function duplicatePort(row, rows) {
 function canDuplicate(row, state) {
   if (!row || oldStyleName(row) || !row.template || row.template === "?") return false
   if (row.kind === "permanent" && (row.ownership !== "managed" || !state.pkgScript)) return false
-  return !trim(row.shares) || state.shares === true
+  return !row.sharesUnread && (!trim(row.shares) || state.shares === true)
 }
 
 // The create form for `d`: the row's settings under a new name. No disk, no

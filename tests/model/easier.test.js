@@ -202,3 +202,35 @@ test("O10: every key a row or the footer names is on the ? sheet and in the READ
     ok(inReadme.includes(key), key + " is not in the README")
   }
 })
+
+test("Review: a share the plugin cannot carry over withholds duplicate", () => {
+  const rows = rowsOf([disposable("a", { shares: [{ host: "/srv/My Project", guest: "/mnt/a", mode: "rw" }] }),
+    disposable("b", { shares: [{ host: "/srv/ok", guest: "/mnt/a", mode: "rw" }, { host: "/srv/ok2", guest: "/mnt/b", mode: "new" }] }),
+    disposable("c", { shares: [{ host: "/srv/ok", guest: "/mnt/a", mode: "rw" }] }), disposable("d", { shares: [] })])
+  eq(rows.filter(r => verbs(r).includes("duplicate")).map(r => r.name), ["c", "d"])
+})
+
+test("Review: a long number at the end of a name counts on", () => {
+  const next = n => { const rows = rowsOf([disposable(n)]); return Model.duplicateForm(rows[0], rows).name }
+  eq(next("web-999999"), "web-1000000")
+  eq(next("web-1000000"), "web-1000001")
+})
+
+test("Review: hidden counts what z hides, never what the filter hides", () => {
+  const rows = rowsOf([disposable("run", { running: true }), disposable("off")], [line("bad", 2222), line("new", 2223)], [{ name: "bad", active: "failed" }])
+  const pending = rows.map(r => Object.assign({}, r, { pending: r.name === "new" }))
+  eq(Model.hiddenCount(pending, true), 0)
+  eq(Model.hiddenCount(pending, false), 3)   // stopped, failed and pending
+  const shown = Model.filterRows(Model.shownRows(pending, false), "nothing-matches")
+  eq(shown.length, 0)
+  eq(Model.footerText(pending, Model.hiddenCount(pending, false)), "4 VMs · 1 running · 1 pending · 3 hidden")
+})
+
+test("Review: on a short screen the row legend goes before the list does", () => {
+  // height, chrome with the legend, the list's natural height, the least it keeps
+  eq(Model.legendFits(0, 300, 500, 160), true)      // not sized yet
+  eq(Model.legendFits(900, 300, 500, 160), true)
+  eq(Model.legendFits(600, 300, 2000, 160), true)   // a long list scrolls; the legend stays
+  eq(Model.legendFits(400, 300, 500, 160), false)
+  eq(Model.legendFits(400, 300, 100, 160), true)    // a short list that fits anyway
+})

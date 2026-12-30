@@ -30,8 +30,10 @@ FocusScope {
   //   header/footer/bodyNatural -> implicitHeight -> host -> root.height
   //     -> bodyHeight -> body.height -> each body child
   readonly property int chromeHeight: headerBlock.implicitHeight
-    + footerBlock.implicitHeight + Style.spacing.panelGap * 2
-  readonly property int hiddenCount: MicrovmState.allRows.length - MicrovmState.rows.length
+    + footerBlock.implicitHeight + legendHeight + Style.spacing.panelGap * 2
+  readonly property int legendHeight: rowKeys.wanted ? rowKeys.height + Style.spacing.md : 0
+  readonly property bool legendFits: Model.legendFits(root.height, chromeHeight, bodyNatural, Style.space(160))
+  readonly property int hiddenCount: Model.hiddenCount(MicrovmState.allRows, MicrovmState.showStopped)
   // One object for the empty text and the digit keys, so they cannot disagree.
   readonly property var emptyInputs: ({
     everLoaded: MicrovmState.everLoaded,
@@ -53,7 +55,7 @@ FocusScope {
   // 0 before the host has sized us -- first frame, and the keep-loaded reopen --
   // so the view falls back to its natural height exactly as it did before.
   readonly property int bodyHeight: root.height > 0
-    ? Model.bodyBudget(root.height, chromeHeight) : bodyNatural
+    ? Model.bodyBudget(root.height, chromeHeight - (legendFits ? 0 : legendHeight)) : bodyNatural
 
   signal closeRequested()
   signal switchPanelRequested(int direction)
@@ -1337,6 +1339,32 @@ FocusScope {
         }
       }
 
+      // The highlighted VM's keys. Its height follows the width alone, so the
+      // list stays still while the highlight moves. Outside the footer block, so that
+      // leaving it out on a short screen changes no natural height.
+      Text {
+        id: rowKeys
+        readonly property bool wanted: root.mode === "list" && root.rows.length > 0 && root.listActions.create
+        readonly property int lines: width >= legendMetrics.width * 1.05 ? 1 : 2
+        anchors { bottom: footerBlock.top; bottomMargin: Style.spacing.md; left: parent.left; right: parent.right }
+        height: lines * Math.ceil(root.fontSize.caption * 1.5)
+        visible: wanted && root.legendFits
+        text: Model.rowLegend(root.cursorRow, root.features, { active: root.cursorActive, presetArmed: root.presetArmed })
+        textFormat: Text.PlainText
+        color: root.dim
+        font.family: root.fontFamily
+        font.pixelSize: root.fontSize.caption
+        wrapMode: Text.WordWrap
+        maximumLineCount: lines
+        elide: Text.ElideRight
+
+        TextMetrics {
+          id: legendMetrics
+          font: rowKeys.font
+          text: Model.WIDEST_ROW_LEGEND
+        }
+      }
+
       Column {
         id: footerBlock
         anchors { bottom: parent.bottom; left: parent.left; right: parent.right }
@@ -1409,30 +1437,6 @@ FocusScope {
           font.family: root.fontFamily
           font.pixelSize: root.fontSize.caption
           wrapMode: Text.WordWrap
-        }
-
-        // The highlighted VM's keys. Its height follows the width alone, so the
-        // list stays still while the highlight moves.
-        Text {
-          id: rowKeys
-          readonly property int lines: width >= legendMetrics.width * 1.05 ? 1 : 2
-          width: parent.width
-          height: lines * Math.ceil(root.fontSize.caption * 1.5)
-          visible: root.mode === "list" && root.rows.length > 0 && root.listActions.create
-          text: Model.rowLegend(root.cursorRow, root.features, { active: root.cursorActive, presetArmed: root.presetArmed })
-          textFormat: Text.PlainText
-          color: root.dim
-          font.family: root.fontFamily
-          font.pixelSize: root.fontSize.caption
-          wrapMode: Text.WordWrap
-          maximumLineCount: lines
-          elide: Text.ElideRight
-
-          TextMetrics {
-            id: legendMetrics
-            font: rowKeys.font
-            text: Model.WIDEST_ROW_LEGEND
-          }
         }
 
         // The stream, a queued apply, or why a key is

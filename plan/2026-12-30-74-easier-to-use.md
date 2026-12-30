@@ -276,6 +276,8 @@ reads everything this one leaves behind.
 - Steps 5 and 6, found while preparing step 8: in a card too narrow for nine
   buttons beside the text (large text in the popup), a list row puts them on a
   line of their own, as the overview cards do. They cut names to one letter.
+- After the diff review: the row legend stands above the hairline, outside the
+  footer block, so a short screen can leave it out without a binding loop.
 
 ## Evidence
 
@@ -302,3 +304,9 @@ reads everything this one leaves behind.
 - codex r1 F6 a starting row fades all its text, below 4.5:1 even for the main text on 3 themes => fixed (step 4; measured here)
 - codex r1 F7 the legend and hide or sort tests miss no highlight, an awaited preset, the hidden count and the kept highlight => fixed (step 3)
 - codex r1 F8 the live check has no setup or teardown for its VMs => fixed (step 8)
+- codex-diff r1: 5 findings
+- codex-diff r1 F1 a share the plugin cannot parse is dropped from a duplicate unseen => fixed (Model.js: such a VM is not offered duplicate; test)
+- codex-diff r1 F2 on a short popup the row legend takes the list's room => fixed (Model.legendFits; test, and checked offscreen at 380 px)
+- codex-diff r1 F3 a name ending in more than six digits gets a second suffix => fixed (up to 15 digits; a longer number still gets -2)
+- codex-diff r1 F4 the hidden count is not tested with pending or filtered rows => fixed (Model.hiddenCount, used by the view; test)
+- codex-diff r1 F5 the README says the mouse can do everything => fixed (README.md)
