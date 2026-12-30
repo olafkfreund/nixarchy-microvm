@@ -1,0 +1,245 @@
+---
+status: draft
+issue: 76
+spec: spec/2026-12-30-76-remote-see-and-connect.md
+tiers:
+  1: "standard — text parsing in Model.js, with Node tests"
+  2: "heavy — commands that cross a remote shell; quoting and ssh options are the security boundary"
+  3: "standard — which actions a remote row offers, with Node tests"
+  4: "heavy — connections, late answers and closing are concurrency"
+  5: "standard — a pane and view wiring, checked offscreen"
+  6: "light — documentation, with the existing key-table test"
+  7: "heavy — proves the connection rules against a real sshd; no other check covers them"
+  8: "standard — live check on the desktop, read-only on the other host"
+reviewers:
+  - codex          # plan review (agent-team: plan reviewer)
+  - codex (diff)   # diff review after step 7: Claude implements, so another provider reviews
+files:
+  - Model.js
+  - RemoteHost.qml                   # new: the remote processes
+  - MicrovmState.qml
+  - MicrovmView.qml
+  - VmList.qml
+  - ShortcutSheet.qml
+  - flake.nix                        # RemoteHost.qml in the package
+  - tests/harness.js
+  - tests/model/*.test.js            # new: remote.test.js
+  - README.md
+  - docs/usage.md
+  - AGENTS.md                        # layout, the rule for remote commands
+  - plan/2026-12-30-76-remote-see-and-connect.md
+dependencies: []
+---
+
+# Plan: remote hosts, see and connect
+
+All steps stay with the manager: each builds on the one before, so there is no
+`coders:` entry. Line numbers are on `main` at e2b6ca8.
+
+## Approved decisions (from the intent and spec)
+
+- Read-only on the other host. One host on screen at a time; the header names it.
+- Names come from `~/.ssh/config` and one level of `Include`; all are off until
+  turned on. A host is contacted only when it is on, picked, and a surface is
+  open. Opening a surface when none was open shows this machine.
+- "On" is kept in `~/.config/nixarchy/microvm/hosts`, one name a line. The
+  plugin never rewrites a file it cannot fully read back.
+- Remote commands come from a fixed table. Arguments are single-quoted; one with
+  `'`, `\`, a control character or non-ASCII is refused.
+- One login, shared by all reads, closed with the last surface. Reads cannot log
+  in by themselves. A failure is not retried until `u` or a new pick.
+- Host keys are never accepted for the user, and no agent is forwarded.
+- Consoles and logs open in a terminal with their own login.
+- `ssh -G` is never run on the user's configuration.
+- The bar icon, the lock and notifications use local data only.
+- No live CPU or memory figures and no `Y` for remote VMs in this release.
+
+## Done when
+
+| Outcome | Proven by | When |
+|---|---|---|
+| O1 names from the SSH configuration, each on or off | Node tests; step 5 | pre-merge |
+| O2 no contact unless on, picked and open | step 7, call log | pre-merge |
+| O3 one key and one button switch; the host is named | step 5 | pre-merge |
+| O4 the list shows the host's VMs with the same states | Node tests; step 8 | pre-merge |
+| O5 console and logs open in a terminal named after the host | Node tests; step 8 | pre-merge |
+| O6 a host that cannot be shown says why | Node tests; step 7 | pre-merge |
+| O7 a slow host freezes nothing | step 7 | pre-merge |
+| O8 one login while the panel is open | step 7, sshd's log | pre-merge |
+| O9 nothing can be changed there | Node tests; step 7, call log | pre-merge |
+| O10 with no host on, all is as before | existing tests; step 5 | pre-merge |
+
+## Steps
+
+Steps 1 to 3 write the tests first, in `tests/model/remote.test.js`, and record
+the failing run.
+
+1. `Model.js`: names and the hosts file (D1 to D3).
+   - `isHostName(v)`: `/^[A-Za-z0-9_.][A-Za-z0-9._-]{0,252}$/`.
+   - `parseSshConfig(text)` → `{names, includes}`. Keywords in any case, `Host a`
+     and `Host=a`, quoted words, comments. `Host` patterns with `*?!` give none.
+   - `sshConfigArgv(home)` and `sshIncludeArgv(home, includes)`: `timeout 2 find
+     -L …` with the presets' framing (2688), 64 KiB a file, 32 files. A wildcard
+     only in the last part, given to `-name` as is. The include's folder must be
+     absolute after `~/` and `~/.ssh` are filled in.
+   - `parseHostsFile(text)` → `{on, clean}`; `clean` is false when any line is
+     not a valid name. `hostsFileText(on)` sorts and ends each line.
+   - `hostRows(names, on, shown)`: this machine first, then by name; `gone` for
+     one that is on but not in the configuration. At most 200.
+   → verify by `node tests/run.js`: the shapes above; `parse(write(x)) == x`; a
+   comment makes the file unclean; a name starting with `-` is never offered
+   Deps: none
+   Traps: Model.js is pure; test names are invented, never the owner's hosts.
+2. `Model.js`: commands and messages (D4, D6, D7).
+   - `REMOTE_READS`: `help`, `list`, `units`, `apps`, `pending`, each a fixed
+     argv; `list`, `help` and `units` reuse 1706-1709. `remoteLine(argv)` quotes,
+     or returns null.
+   - `SSH_FIXED`: the options of spec D4. `remoteConnectArgv(host, runtimeDir)`
+     = `timeout 30 ssh`, fixed options, `ControlMaster=auto`,
+     `ControlPersist=15`, `ControlPath=<runtimeDir>/nixarchy-microvm-%C`, `--`,
+     host, the `help` line. `remoteReadArgv(host, runtimeDir, read)` = `timeout
+     15 ssh`, the same path, `ControlMaster=no`, `ProxyCommand=false`.
+     `remoteCloseArgv` = `timeout 2 ssh -O exit`. All null for a bad host, an
+     unknown read, or a runtime folder that is not an absolute plain path.
+   - Terminals, through `tui` with `--title=<vm> on <host>`:
+     `remoteConsoleTarget(row, state, host, keys, home)` and
+     `remoteLogsArgv(row, host)`. They use `-t`, `ControlMaster=no`,
+     `ControlPath=none`, no `BatchMode`. The permanent console extends
+     `sshCommand` (1857) with `HostKeyAlias=microvm-HOST-NAME`,
+     `StrictHostKeyChecking=ask` for the VM only, and the `ProxyCommand` hop with
+     `StrictHostKeyChecking=yes`, `ForwardAgent=no` and `-W %h:%p -- HOST`.
+   - App id: `org.omarchy.microvm-console-KIND-NAME.HOST`. A VM name has no dot,
+     so it cannot equal another VM's or a local one.
+   - `remoteProblem(code, stderr)`: the table of spec D7, plus 124 (no answer in
+     time). Unknown text: the last line, through `sanitize`, 200 characters.
+   → verify by `node tests/run.js`: every built line sent through real `sh` and
+   `bash` gives back exactly the arguments; each refused character; the options
+   present in every command and before the host; the recorded ssh messages
+   Deps: 1
+   Traps: this is the one exception to "argv arrays only"; the `ProxyCommand` is
+   also read by a shell, so only fixed text and a checked host go in.
+3. `Model.js`: what a remote row offers (D5).
+   - `actionsFor` (2005): with `state.remote`, only `console`, `logs` and `copy`,
+     under the same conditions as today; a stopped disposable VM has no enter.
+   - `hiddenReason` (2153): "not on a remote host yet" for the verbs that change
+     something, and "start it on that host first" for a stopped console.
+   - `listActions`, `listLegend` (2113), `emptyText` (962), `SHORTCUTS` (`h`):
+     with `remote`, only log, view, hidden, sort, hosts, keys, close.
+   - `remoteState(help)`: the features object for a remote view, from
+     `upstreamVerdict(help, "", false)`; every changing feature off.
+   → verify by `node tests/run.js`: for every kind, runtime and ownership, no
+   verb beyond the three; without `remote`, every existing list test unchanged
+   Deps: 2
+   Traps: the footer names only keys that work.
+4. `RemoteHost.qml` and `MicrovmState.qml` (D3 to D5).
+   - `RemoteHost.qml`: `host`, `phase` ("", connecting, ready, failed),
+     `problem`, `allRows`, `stale`, `gen`. `show(host)`, `poll()`, `retry()`,
+     `leave()`. Every process carries the `gen` it was started under; an answer
+     with an older one is dropped.
+   - Connect first, alone; then list, units, and apps followed by pending. The
+     last two are committed together, so a line is never paired with an older
+     answer. `cat` failing means no lines; `pending` failing means unsure.
+   - A failed connect sets `failed` and stops. A read that fails later keeps the
+     rows and marks them out of date; when ssh itself failed (255) or a read
+     timed out, phase is `failed` too.
+   - `leave()`: `gen` goes up, running reads are ended, then the shared
+     connection is closed. A new connect waits for that close to end.
+   - `MicrovmState`: `remoteHost`, `showHost(name)`, `setHostOn(name, on)`, the
+     hosts file as a `FileView` (it makes missing folders; tried), the config
+     reads. `showHost` refuses a host that is off, gone, or without a runtime
+     folder. `refresh()` (279) also calls `poll()`. Last surface closed
+     (`onActiveChanged`): `showHost("")`.
+   - What the view reads: `viewAllRows`, `viewRows`, `viewCounts`,
+     `viewFeatures`, `viewReachable`, `viewError`, `viewStale`; the local values
+     when no host is shown. `Panel.qml` keeps the local ones.
+   - Refusal at the entry points when a host is shown: `start`,
+     `startForwarding`, `stop`, `restart`, `remove`, `submit`, `stopAgents`,
+     `forceStop`, `importSecret`, `clearSecrets`, `apply`, `askAgent`, `copySsh`.
+     Not in `run`/`advance`, so a local operation already running can finish.
+   - `status` adds the phase, the number of remote reads, and whether a host is
+     shown.
+   → verify by `node tests/run.js`, `nix flake check`, `qmllint`; behaviour in 7
+   Deps: 3
+   Traps: no new timer; a `Process` still running drops a new command; the
+   singleton outlives every view.
+5. `MicrovmView.qml`, `VmList.qml`, `ShortcutSheet.qml` (D1).
+   - Mode `hosts` beside `secrets` (446-505): list, box, enter, space, esc,
+     mouse, StepBar. `h` in `handleTextKey` (595) and in `earlyKeys` (692), since
+     the shell's catcher keeps `h`; a header button (766).
+   - Header (743): "MicroVMs on HOST" in the accent colour. All data reads in the
+     view move to the `view…` names. Local questions and forms that are open when
+     the other surface picks a host stay open and are refused with "switch back
+     to this machine first"; the form keeps its text.
+   - Connecting and failed states in the empty-list text and the note line; `u`
+     calls `retry()` when failed. Overview without figures.
+   → verify offscreen, with a stand-in `ssh`: by key and by mouse, pick, turn on
+   and off, gone host, read-only hosts file; pictures at both widths and a light
+   theme; with no host on, the list looks as before apart from the button
+   Deps: 4
+   Traps: a click on the box must not also show the host; no hex colours; plain
+   text for everything a host sent.
+6. Docs: README (key table, a "Remote hosts" part), `docs/usage.md` (setup,
+   limits, messages), `AGENTS.md` (layout; the rule for `remoteArgv`; the
+   exception in "Argv arrays only"; the hosts file). `flake.nix` `files` gets
+   `RemoteHost.qml` in step 4, where the file appears.
+   → verify by `node tests/run.js` (key-table test), `nix flake check`
+   Deps: 5
+   Traps: never the words of the `pacman` check.
+7. Connection checks, offscreen view against a throwaway `sshd` on 127.0.0.1
+   with its own keys and its own ssh configuration.
+   - One login in sshd's log over 30 s of polling; none after a failure until
+     `u`; no process and no socket left after closing.
+   - No `ssh` call with every host off, with a host on but not picked, or closed.
+   - Frozen server: the view answers, and a local start (stand-in) completes.
+   - Late answer: pick A, then B while A is slow; A's rows never show.
+   - Close and reopen at once; a leftover socket file from a killed connection.
+   - Press every key on a remote row: the far side receives only the table's
+     commands.
+   - Unknown and changed key, refused login, missing and old nixarchy: the right
+     message each.
+   → verify by each result above
+   Deps: 6
+   Traps: signal only the test server's own process ids, taken from its pid file
+   and `pgrep -P`, never by name: on 2026-12-30 a match by name paused two real
+   sessions. Keep each script under a minute; run independent ones side by side.
+8. Live check, `AGENTS.md` "Verifying live". Ask the owner first, for the desktop
+   and for the name of a host.
+   - Save `shell.json`, `apps.nix`, `services.nix` and the hosts file if any.
+   - Turn the host on, pick it: its VMs equal what `nixarchy vm list` prints
+     there. Open one console and one log; the window title names the host. Pull
+     up one failure with a made-up name in a temporary ssh configuration include,
+     only if the owner agrees; else step 7 stands for O6.
+   - Close: no connection left. Teardown: hosts file as before, plugin link and
+     `shell.json` back, bar healthy.
+   → verify by the results above
+   Deps: 7
+   Traps: only read on the other host; a test VM there is started by hand, by the
+   owner or with their yes; its name goes in no commit, picture or issue.
+
+## Not proven before the merge
+
+- Login shells other than `sh` and `bash`, and security keys.
+- A permanent VM's console through a host, unless the owner's host runs one.
+
+## Post-merge
+
+1. Retake the captures, as its own task, with an invented host name.
+
+## Tests
+
+`node tests/run.js` (254 today, all still passing, plus the new ones),
+`nix flake check`, `nix flake check --all-systems --no-build`, and
+`omarchy plugin validate` on a fresh clone.
+
+## Rollback
+
+Revert the merge commit. The hosts file stays behind and is ignored by older
+versions. No other format changes.
+
+## Deviations
+
+None yet.
+
+## Evidence
+
+## Review triage
