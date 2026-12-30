@@ -107,6 +107,7 @@ test("the forwarding view resets consent and rechecks the selected row before st
     allRows: [row],
     featureState: root.features,
     resetAgent() {},
+    localOnly() { return true },
     startForwarding(current, lanes) {
       const action = Model.actionFor(current, root.features, "startForwarding")
       const argv = action && action.enabled ? Model.runForwardingArgv(current.name, lanes, root.features.forwarding) : null

@@ -265,6 +265,136 @@ Singleton {
 
   // -------------------------------------------------------------- refresh
 
+  // -------------------------------------------------------------- hosts
+  //
+  // One host at a time, read-only, and only while a surface is open. "" is this
+  // machine. Everything above and below keeps its local meaning: the lock, the
+  // bar icon and notifications never see a remote VM. The views read these.
+
+  property var remote: null
+  readonly property string remoteHost: remote ? remote.host : ""
+  readonly property var viewAllRows: remote ? remote.allRows : allRows
+  readonly property var viewRows: remote ? Model.shownRows(remote.allRows, root.showStopped) : rows
+  readonly property var viewCounts: remote ? Model.counts(remote.allRows) : counts
+  readonly property var viewFeatures: remote ? remote.features : featureState
+  // For the texts that say what is wrong; null on this machine.
+  readonly property var remoteView: remote
+    ? ({ host: remote.host, phase: remote.phase, problem: remote.problem || remote.features.upstreamError, loaded: remote.loaded }) : null
+
+  property var sshNames: null    // null until the pane has read them
+  property int sshSkipped: 0
+  property int sshReads: 0
+  property var hostsOn: []
+  // Why the file may not be written; "" once it is read whole, or not there yet.
+  property string hostsBlocked: "~/.config/nixarchy/microvm/hosts is not read yet"
+  property var hostsNext: null   // being saved
+  property string hostsProblem: ""
+  property int picks: 0
+  property int remoteReadsBefore: 0
+
+  readonly property var hostRows: Model.hostRows(root.sshNames || [], root.hostsOn, root.remoteHost)
+
+  function readHosts() {
+    root.hostsProblem = ""
+    hostsFile.reload()
+    var argv = Model.sshConfigArgv(root.home)
+    if (!argv || sshConfigProcess.running || sshIncludeProcess.running) return
+    root.sshReads += 1
+    sshConfigProcess.command = argv
+    sshConfigProcess.running = true
+  }
+
+  // Shows a host, or this machine for "". Picking the shown one again starts
+  // over, which is how a failed login is retried. Returns why not, or "".
+  function showHost(name) {
+    var socket = ""
+    if (name !== "") {
+      var row = root.hostRows.filter(function(r) { return r.name === name })[0]
+      if (!root.active || !row) return "not in ~/.ssh/config"
+      if (!row.on) return "space turns it on first"
+      if (row.gone) return "not in ~/.ssh/config; space turns it off"
+      root.picks += 1
+      socket = Model.remoteSocket(Quickshell.env("XDG_RUNTIME_DIR") || "", root.instanceId, root.picks)
+      if (!socket) return "remote hosts need XDG_RUNTIME_DIR, a private folder for the connection"
+    }
+    var old = root.remote
+    root.remote = name === "" ? null : remoteComponent.createObject(root, { host: name, socket: socket })
+    if (old) { root.remoteReadsBefore += old.reads; old.leave() }
+    return ""
+  }
+
+  function setHostOn(name, on) {
+    if (!Model.isHostName(name)) return
+    if (root.hostsNext !== null) { root.hostsProblem = "still saving the last change"; return }
+    if (root.hostsBlocked) { root.hostsProblem = root.hostsBlocked; return }
+    var next = root.hostsOn.filter(function(n) { return n !== name })
+    if (on) next.push(name)
+    root.hostsProblem = ""
+    root.hostsNext = next
+    hostsFile.setText(Model.hostsFileText(next))
+  }
+
+  function takeHosts(on) {
+    root.hostsOn = on
+    if (root.remoteHost !== "" && on.indexOf(root.remoteHost) === -1) root.showHost("")
+  }
+
+  // What changes something acts on this machine only, whatever is on screen.
+  function localOnly() {
+    if (root.remoteHost === "") return true
+    root.lastError = "Not on a remote host yet; h switches back to this machine"
+    return false
+  }
+
+  Component { id: remoteComponent; RemoteHost { byName: root.sortByName } }
+
+  FileView {
+    id: hostsFile
+    path: Model.hostsFilePath(root.configHome)
+    watchChanges: true
+    printErrors: false
+    onLoaded: {
+      var file = Model.parseHostsFile(text())
+      root.hostsBlocked = file.clean ? "" : "~/.config/nixarchy/microvm/hosts holds something other than host names, so it is not rewritten; edit it by hand"
+      root.hostsProblem = root.hostsBlocked
+      root.takeHosts(file.on)
+    }
+    // Only a file that is not there may be started; any other failure might
+    // hide lines that a write would lose.
+    onLoadFailed: function(error) {
+      root.hostsBlocked = error === FileViewError.FileNotFound ? "" : "~/.config/nixarchy/microvm/hosts could not be read"
+      root.hostsProblem = root.hostsBlocked
+      root.takeHosts([])
+    }
+    onFileChanged: reload()
+    onSaved: { var on = root.hostsNext; root.hostsNext = null; if (on) root.takeHosts(on) }
+    onSaveFailed: { root.hostsNext = null; root.hostsProblem = "~/.config/nixarchy/microvm/hosts could not be written; nothing was changed" }
+  }
+
+  Process {
+    id: sshConfigProcess
+    stdout: StdioCollector { id: sshConfigOut; waitForEnd: true }
+    onExited: {
+      var read = Model.parseSshFiles(sshConfigOut.text)
+      sshIncludeProcess.first = read
+      var argv = Model.sshIncludeArgv(root.home, read.includes)
+      if (!argv) { root.sshNames = read.names; root.sshSkipped = read.skipped; return }
+      sshIncludeProcess.command = argv
+      sshIncludeProcess.running = true
+    }
+  }
+
+  Process {
+    id: sshIncludeProcess
+    property var first: null
+    stdout: StdioCollector { id: sshIncludeOut; waitForEnd: true }
+    onExited: {
+      var more = Model.parseSshFiles(sshIncludeOut.text)
+      root.sshSkipped = first.skipped + more.skipped
+      root.sshNames = first.names.concat(more.names.filter(function(n) { return first.names.indexOf(n) === -1 }))
+    }
+  }
+
   function refreshList() {
     if (!listProcess.running) {
       root.loading = true
@@ -284,6 +414,14 @@ Singleton {
       unitsProcess.running = true
     }
     root.readPending()
+    if (root.remote) root.remote.poll()
+  }
+
+  // u: also tries a failed host again.
+  function refreshNow() {
+    if (root.remote && root.remote.phase === "failed") root.showHost(root.remoteHost)
+    root.refresh()
+    root.readPresets()
   }
 
   function readPresets() {
@@ -322,6 +460,7 @@ Singleton {
 
   onActiveChanged: {
     if (active) { refresh(); readPresets() }   // a sync still due stays due while closed
+    else showHost("")   // nothing is contacted while closed, and the next open starts here
   }
   onShowStoppedChanged: if (root.active || root.background) root.refresh()
 
@@ -380,6 +519,7 @@ Singleton {
   property int stopAgentsEpoch: 0
 
   function stopAgents(epoch) {
+    if (!root.localOnly()) return false
     if (epoch !== root.stopAgentsEpoch || !Model.listActions(root.featureState).stopAgents) return false
     if (!run([Model.stopAgentsArgv()], "stopping agent VMs", "")) return false
     root.stopAgentsEpoch++
@@ -414,6 +554,7 @@ Singleton {
   }
 
   function forceStop(name, epoch) {
+    if (!root.localOnly()) return false
     if (root.mutating) { root.lastError = root.busyText(); return false }
     var offer = root.forceOffer
     var row = Model.rowByKey(root.allRows, "disposable:" + name)
@@ -430,6 +571,7 @@ Singleton {
   // The row verbs. Each takes a row the list produced and asks actionsFor
   // whether the verb applies, so IPC and buttons obey the same table.
   function allowed(row, verb) {
+    if (!root.localOnly()) return false
     var a = Model.actionFor(row, root.featureState, verb)
     if (!a) return false
     if (!a.enabled) { root.lastError = root.busyText(); return false }
@@ -489,6 +631,7 @@ Singleton {
   signal permanentWritten(string name, string owner)
 
   function submit(form, owner) {
+    if (!root.localOnly()) return false
     if (!root.featureState.upstreamOk) { root.lastError = root.upstreamError || "checking nixarchy…"; return false }
     var argvs = Model.submitArgvs(form, root.allRows, root.templates, root.home, root.vmStateDir, root.featureState)
     if (!argvs) { root.lastError = Model.permanentBlocked(form, root.featureState) || Model.editConflict(form, root.allRows) || "Nothing was written: the form or a needed feature is missing"; return false }
@@ -723,7 +866,11 @@ Singleton {
   }
 
   // Enter on a running row: its console, one window per VM.
-  function console_(row) {
+  // host: the one the row was taken from. When the other surface has switched
+  // since, the key does nothing rather than reach a namesake.
+  function console_(row, host) {
+    if (host !== root.remoteHost) return false
+    if (host) return root.launchConsole(Model.remoteConsoleTarget(row, root.remote.features, host, root.sshKeys, root.home))
     return root.launchConsole(Model.consoleTarget(row, root.featureState, root.sshKeys, root.home))
   }
 
@@ -751,11 +898,14 @@ Singleton {
     detach(target.launchArgv)
   }
 
-  function logs(row) {
+  function logs(row, host) {
+    if (host !== root.remoteHost) return false
+    if (host) return !!Model.actionFor(row, root.remote.features, "logs") && detach(Model.remoteLogsArgv(row, host))
     return !!Model.actionFor(row, root.featureState, "logs") && detach(Model.logsArgv(row.name, row.kind))
   }
 
   function apply() {
+    if (!root.localOnly()) return false
     if (!root.featureState.upstreamOk) { root.lastError = root.upstreamError || "checking nixarchy…"; return false }
     return detach(Model.applyTerminalArgv())
   }
@@ -764,7 +914,7 @@ Singleton {
 
   // What Enter would run, as text. Refused unless the row offers it.
   function copySsh(row) {
-    if (Model.actionFor(row, root.featureState, "copySsh"))
+    if (root.localOnly() && Model.actionFor(row, root.featureState, "copySsh"))
       copy(Model.copyTextArgv(Model.sshCommandText(row.sshPort, row.sshKey, root.sshKeys, root.home)))
   }
 
@@ -785,6 +935,7 @@ Singleton {
   function agentBusyFor(owner) { return agentProcess.running && root.agentOwner !== owner }
 
   function askAgent(prompt, owner) {
+    if (root.remoteHost !== "") { root.agentError = "Switch back to this machine first (h in the list)"; return false }
     if (root.agentBusyFor(owner)) return "busy"
     root.agentOwner = owner
     // Every refusal says why. Returning a bare false left the user pressing i
@@ -878,6 +1029,11 @@ Singleton {
       listError: root.listError,
       showStopped: root.showStopped,
       sortByName: root.sortByName,
+      remoteShown: root.remote !== null,
+      remotePhase: root.remote ? root.remote.phase : "",
+      remoteReads: root.remoteReadsBefore + (root.remote ? root.remote.reads : 0),
+      hostsOn: root.hostsOn.length,
+      sshReads: root.sshReads,
       statsHolders: root.statsHolders,
       statsReads: root.statsReads,
       presetReads: root.presetReads,

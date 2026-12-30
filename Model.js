@@ -24,7 +24,8 @@ var Glyph = {
   secret: String.fromCodePoint(0xF0306),
   forwarding: String.fromCodePoint(0xF0237),
   duplicate: String.fromCodePoint(0xF0334),
-  copySsh: String.fromCodePoint(0xF08A9)
+  copySsh: String.fromCodePoint(0xF08A9),
+  hosts: String.fromCodePoint(0xF048D)
 }
 
 var MAX_FIELD = 64
@@ -845,7 +846,7 @@ function focusTarget(state) {
   var s = state || {}
   if (s.confirmOpen) return "confirm"
   if (s.helpOpen) return "help"
-  if (s.mode === "log" || s.mode === "form" || s.mode === "review" || s.mode === "secrets" || s.mode === "forwarding") return s.mode
+  if (s.mode === "log" || s.mode === "form" || s.mode === "review" || s.mode === "secrets" || s.mode === "forwarding" || s.mode === "hosts") return s.mode
   return "list"
 }
 
@@ -2149,15 +2150,31 @@ function remoteRead(read, code, out, err, last, host) {
   return good(read === "list" ? parseVmList(out) : parseUnits(out))
 }
 
+// Permanent VMs wait for apps.nix: without it each would claim to be declared
+// in the flake.
 function remoteRows(data, byName) {
   return rowsFor(disposableRows(data.vms).concat(
-    permanentRows(data.units, parseMachineLines(data.apps), data.pending, !(data.pending && data.pending.ok) || data.pending.writing === true)), "", byName)
+    permanentRows(data.apps === null ? null : data.units, parseMachineLines(data.apps), data.pending, !(data.pending && data.pending.ok) || data.pending.writing === true)), "", byName)
+}
+
+function remoteSummary(rows, remote, upstreamError) {
+  if (remote.phase === "connecting") return "connecting…"
+  if (remote.phase === "failed") return "not connected"
+  if (upstreamError) return upstreamError
+  return remote.loaded ? summaryText(rows, true, "", "") : "loading…"
+}
+
+function remoteStaleText(problem) { return "May be out of date: " + problem }
+
+// The list keys that would change something. On a remote host they say why not.
+function changesSomething(key) {
+  return typeof key === "string" && key.length === 1 && "cipaSXsrmxYtfd".indexOf(key) !== -1
 }
 
 // The features of a remote view: everything that changes something is off.
 function remoteState(help, pending) {
   var error = help ? upstreamVerdict(help, "", false) : ""
-  return { remote: true, upstreamOk: !!help && !error, upstreamError: error, mutating: false,
+  return { remote: true, upstreamOk: !!help && !error, upstreamError: error, mutating: false, forwarding: [],
     pendingUnsure: !(pending && pending.ok) || pending.writing === true }
 }
 
@@ -2172,7 +2189,7 @@ function remoteProblem(code, stderr, host) {
   else if (/host key is known for|Host key verification failed/.test(text)) why = "Its host key is not known here; run ssh " + host + " in a terminal to check its key"
   else if (/Permission denied/.test(text)) why = "It refused the login; try ssh " + host + " in a terminal"
   else if (/Could not resolve hostname|Connection refused|No route to host|Network is unreachable|timed out/.test(text)) why = "Cannot reach it; is it on, and is its address right?"
-  else why = lines.length ? lines[lines.length - 1] : "The connection failed (exit " + code + ")"
+  else why = lines.length && !/UNKNOWN port 65535/.test(text) ? lines[lines.length - 1] : "The connection was lost"
   return why + " · u tries again"
 }
 

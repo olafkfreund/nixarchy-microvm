@@ -305,3 +305,31 @@ test("the empty list names the host and what is wrong", () => {
   eq(Model.emptyText({ everLoaded: true, reachable: true, showStopped: true, filtered: true, remote: { host: "box", phase: "ready", loaded: true } }), "Nothing matches that filter")
   ok(!Model.startHere({ everLoaded: true, reachable: true, showStopped: true, remote: { host: "box", phase: "ready", loaded: true } }))
 })
+
+// ---- step 5: what the view says
+
+test("header, note and empty text name the state of the host", () => {
+  const rows = remoteRows(READS)
+  const at = (phase, more) => Model.remoteSummary(rows, Object.assign({ host: "box", phase: phase, loaded: true, problem: "" }, more), "")
+  eq(at("connecting"), "connecting…")
+  eq(at("failed", { problem: "x" }), "not connected")
+  eq(at("ready", { loaded: false }), "loading…")
+  eq(at("ready"), "3 of 7 running")
+  eq(Model.remoteSummary(rows, { host: "box", phase: "ready", loaded: true }, "update nixarchy"), "update nixarchy")
+  eq(Model.remoteStaleText("Cannot reach it · u tries again"), "May be out of date: Cannot reach it · u tries again")
+  eq(Model.focusTarget({ mode: "hosts" }), "hosts")
+  for (const key of "cipaSXsrmxYtfd".split("")) ok(Model.changesSomething(key), key)
+  for (const key of "elyuvznoh?/j".split("").concat(["", "enter"])) ok(!Model.changesSomething(key), key)
+})
+
+test("a permanent VM waits for its line, so it is never wrongly called the flake's", () => {
+  const rows = Model.remoteRows({ vms: read("list", 0, READS.list).value, units: read("units", 0, READS.units).value, apps: null, pending: null }, false)
+  eq(rows.filter(r => r.kind === "permanent"), [])
+  ok(rows.length > 0)
+  eq(Model.remoteState(null, null).forwarding, [])
+})
+
+test("a connection lost after the login says so, not ssh's stand-in address", () => {
+  eq(Model.remoteProblem(255, "Connection closed by UNKNOWN port 65535\r\n", "box"), "The connection was lost · u tries again")
+  eq(Model.remoteProblem(255, "", "box"), "The connection was lost · u tries again")
+})

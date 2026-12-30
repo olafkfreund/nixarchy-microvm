@@ -290,7 +290,18 @@ versions. No other format changes.
 
 ## Deviations
 
-None yet.
+- Steps 4 and 5 are one commit: `console_` and `logs` now need the host the row
+  came from, so the state without the view would leave both keys dead.
+- `RemoteHost.qml` is made anew for each pick and destroyed after its close,
+  instead of one object with a `gen`. An old answer then has nowhere to land,
+  and since each pick has its own socket, the next connect does not wait for
+  the old close. `retry()` is `showHost` on the same host. Checked in step 7:
+  slow A then B, A-B-A, close during the login.
+- `viewReachable`, `viewError` and `viewStale` are not separate properties: the
+  view reads `remoteView` and `remote.stale`.
+- Permanent VMs of a host appear once its `apps.nix` has been read, not before:
+  without the line each one claimed to be declared in the flake.
+- `VmList.qml` and `ShortcutSheet.qml` needed no change.
 
 ## Evidence
 
@@ -301,6 +312,10 @@ None yet.
 - 2: the built commands run by the real ssh against a throwaway sshd on 127.0.0.1, through a `ProxyJump`, with `Host localhost` remapped → connect 202 ms, units and apps about 25 ms, one login on the host, a read after the close fails without logging in
 - 3 red: `node tests/run.js` → 266 passed, 5 failed (the new tests, before the code)
 - 3: `node tests/run.js` → 271 passed, 0 failed
+- 4 red: `offscreen r1 scenario against the code of step 3` → "starts on this machine" and "h opens the pane" fail, then a crash on the missing `hostRows`
+- 4: `node tests/run.js` → 274 passed, 0 failed; `qmllint` on 10 files → rc 0
+- 4: `offscreen r4: hosts file with a comment, unreadable, read-only, in a read-only folder` → each refused with its reason, bytes unchanged, nothing turned on
+- 5: `offscreen r1 and r4, real view, keys and mouse` → 40 and 14 ok, 0 bad; older checks 28 and 19 ok, 0 bad
 
 ## Review triage
 
