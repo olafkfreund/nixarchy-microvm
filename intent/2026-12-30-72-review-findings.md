@@ -77,6 +77,11 @@ preset limit applies only after every file is read (`Model.js:2397`).
 - **U3.** Hover can move the cursor when the list re-sorts under a still
   pointer, so `x` or `s` hits another VM (`VmList.qml:209`, `:403`).
 
+**Reported by agy, not confirmed, left out** unless seen live: the escape timer
+running on into a build (`MicrovmState.qml:402`, hidden by the view), names
+squeezed by the row buttons in a narrow popup (`VmList.qml:222`, not measured),
+and an unguarded `release()` on shutdown (`Panel.qml:58`).
+
 ## Proposed outcome
 
 - **O1.** A VM started from the plugin gets only the signing agents the user
