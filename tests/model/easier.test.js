@@ -121,3 +121,69 @@ test("O6: the port is on the row, and Y copies exactly what the console runs", (
   eq(Model.copyTextArgv("ssh -p 1"), ["wl-copy", "--trim-newline", "--", "ssh -p 1"])
   eq(Model.copyTextArgv(""), null)
 })
+
+test("O2: the legend names what the highlighted VM's keys do, and only then", () => {
+  const legend = (name, state, view) => Model.rowLegend(at(EVERY, name), state || ALL, view || { active: true })
+  eq(legend("run"), "enter console   s stop   r restart   d duplicate   t secrets   l log   x delete   y copy name")
+  eq(legend("off"), "enter console   s start   m edit   d duplicate   f agents   t secrets   l log   x delete   y copy name")
+  eq(legend("9old"), "y copy name")
+  eq(legend("up"), "enter console   s stop   r restart   m edit   d duplicate   l log   x delete   Y copy ssh   y copy name")
+  eq(legend("down"), "s start   m edit   d duplicate   l log   x delete   y copy name")
+  eq(legend("broken"), legend("down"))
+  eq(legend("flake"), "s stop   r restart   l log   y copy name")
+  // While another change runs, the keys that wait for it are not named.
+  eq(legend("off", Object.assign({ mutating: true }, ALL)), "d duplicate   t secrets   l log   y copy name")
+  // Row keys do nothing before a row is highlighted, or while p awaits a digit.
+  eq(legend("off", ALL, { active: false }), "")
+  eq(legend("off", ALL, { active: true, presetArmed: true }), "")
+  eq(Model.rowLegend(null, ALL, { active: true }), "")
+})
+
+test("O2: the general keys, and the presets while one is awaited", () => {
+  const acts = (actions, view) => Model.listLegend(actions, view).map(e => (e.key + " " + e.label).trim())
+  const every = { create: true, assist: true, presetPick: true, apply: true }
+  eq(acts(every, { log: true, showStopped: true }),
+    ["c create", "i describe", "p preset", "a apply", "o log", "v overview", "z running only", "n sort by name", "? keys", "esc close"])
+  eq(acts({ create: true }, { overview: true, showStopped: false, byName: true }),
+    ["c create", "v list", "z show all", "n running first", "? keys", "esc close"])
+  eq(acts({}, { showStopped: true }), ["v overview", "z running only", "n sort by name", "? keys", "esc close"])
+  const armed = Model.listLegend(every, { presetArmed: true, presets: [{ label: "py" }, { label: "web" }] })
+  eq(armed, [{ key: "1", label: "py", act: "preset" }, { key: "2", label: "web", act: "preset" }, { key: "esc", label: "cancel", act: "cancelPreset" }])
+})
+
+test("O7: what may be out of date is said in words", () => {
+  const text = flags => Model.staleText(Model.staleList(flags))
+  eq(text({}), "")
+  eq(text({ vms: true }), "May be out of date: the last check of disposable VMs failed")
+  eq(text({ units: true }), "May be out of date: the last check of permanent VMs failed")
+  eq(text({ pending: true }), "May be out of date: the last check of queued changes failed")
+  eq(text({ help: true }), "May be out of date: the last check of nixarchy's features failed")
+  eq(text({ vms: true, units: true, pending: true }), "May be out of date: the last checks of disposable VMs, permanent VMs and queued changes failed")
+})
+
+test("O8: two orders, the same VM highlighted, and the hidden ones counted", () => {
+  const vms = [disposable("b"), disposable("c", { running: true }), disposable("same")], lines = [line("a", 2222), line("same", 2223)]
+  const units = [{ name: "a", active: "failed" }]
+  const today = rowsOf(vms, lines, units), named = rowsOf(vms, lines, units, true)
+  eq(today.map(r => r.name), ["c", "a", "b", "same", "same"])
+  eq(named.map(r => r.key), ["permanent:a", "disposable:b", "disposable:c", "disposable:same", "permanent:same"])
+  for (const row of today) {
+    const c = Model.resolveCursor(named, row.key, today.indexOf(row))
+    eq([c.key, named[c.index].key], [row.key, row.key])
+  }
+  eq(Model.shownRows(today, true).length, 5)
+  eq(Model.shownRows(today, false).map(r => r.name), ["c"])
+  eq(Model.footerText(today, 0), Model.footerText(today))
+  eq(Model.footerText(today, 4), "5 VMs · 1 running · 4 hidden")
+  const none = { everLoaded: true, reachable: true, showStopped: false }
+  eq(Model.emptyText(none), "No running VMs")
+  eq(Model.emptyText(Object.assign({ hidden: 3 }, none)), "No running VMs — press z to show all 3")
+  eq(Model.emptyText(Object.assign({ hidden: 1 }, none)), "No running VMs — press z to show the other one")
+})
+
+test("O9: Enter right after an agent reply is ignored, and works again soon", () => {
+  eq([0, 1, 699].map(ms => Model.enterTooSoon(1000, 1000 + ms)), [true, true, true])
+  eq([700, 5000].map(ms => Model.enterTooSoon(1000, 1000 + ms)), [false, false])
+  eq(Model.enterTooSoon(1000, 900), false)   // the clock went back
+  eq(Model.enterTooSoon(0, 300), false)      // no reply yet
+})

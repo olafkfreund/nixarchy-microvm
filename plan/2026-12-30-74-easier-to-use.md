@@ -267,6 +267,7 @@ None yet.
 
 - 1: `node tests/run.js` → 238 passed, 2 failed before the change (O3, O4); 240 passed, 0 failed after
 - 2: `node tests/run.js` → 240 passed, 4 failed before the change (O5, O6); 244 passed, 0 failed after. Four older action lists gained `duplicate` and `copySsh` only
+- 3: `node tests/run.js` → 244 passed, 5 failed before the change (O2, O7, O8, O9); 249 passed, 0 failed after
 
 ## Review triage
 

@@ -89,6 +89,8 @@ var SHORTCUTS = [
   { group: "Panel", keys: "o", text: "Show the build log" },
   { group: "Panel", keys: "u", text: "Refresh now" },
   { group: "Panel", keys: "v", text: "Switch between the list and the overview" },
+  { group: "Panel", keys: "z", text: "Show running VMs only, or all (until the shell restarts)" },
+  { group: "Panel", keys: "n", text: "Sort by name, or running first (until the shell restarts)" },
   { group: "Panel", keys: "tab", text: "Switch to the next bar panel" },
   { group: "Panel", keys: "shift+tab", text: "Switch to the previous bar panel" },
   { group: "Panel", keys: "X", text: "Give up on a change stuck over a minute" },
@@ -599,8 +601,17 @@ function compareRows(a, b) {
   return a.name < b.name ? -1 : a.name > b.name ? 1 : 0
 }
 
-function mergeRows(rows) {
-  return (rows || []).slice().sort(compareRows)
+function compareNames(a, b) {
+  return a.name < b.name ? -1 : a.name > b.name ? 1 : a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : 0
+}
+
+function mergeRows(rows, byName) {
+  return (rows || []).slice().sort(byName ? compareNames : compareRows)
+}
+
+// Off lists only what runs: a failed VM counts as stopped here.
+function shownRows(rows, showStopped) {
+  return showStopped ? rows : rows.filter(function(r) { return r.runtime === "running" })
 }
 
 function rowNames(rows) {
@@ -723,9 +734,9 @@ function rowRecord(row) {
 }
 
 // What the list draws: every row, sorted, with its derived text.
-function rowsFor(rows, hostHome) {
+function rowsFor(rows, hostHome, byName) {
   var out = []
-  var sorted = mergeRows(rows)
+  var sorted = mergeRows(rows, byName)
   for (var i = 0; i < sorted.length; i++) {
     var r = sorted[i]
     var full = {}
@@ -924,9 +935,10 @@ function summaryText(rows, reachable, listError, upstreamError) {
   return c.running + " of " + c.total + " running"
 }
 
-function footerText(rows) {
+function footerText(rows, hidden) {
   var c = counts(rows)
   return plural(c.total, "VM") + " · " + c.running + " running" + (c.pending > 0 ? " · " + c.pending + " pending" : "")
+    + (hidden > 0 ? " · " + hidden + " hidden" : "")
 }
 
 function startHere(state) {
@@ -941,7 +953,8 @@ function emptyText(state) {
   if (state.filtered) return "Nothing matches that filter"
   if (state.upstreamError) return state.upstreamError
   if (state.listError) return "VM list failed: " + state.listError
-  if (!state.showStopped) return "No running VMs"
+  if (!state.showStopped) return "No running VMs" + (!(state.hidden > 0) ? ""
+    : " — press z to show " + (state.hidden === 1 ? "the other one" : "all " + state.hidden))
   if (startHere(state)) return state.presets > 0
     ? "No VMs yet — press c to create one, or start from a preset"
     : "No VMs yet — press c to create one"
@@ -2058,6 +2071,50 @@ function verbForKey(row, state, key) {
   return null
 }
 
+// The keys that work on the highlighted VM, most used first. Built from its
+// actions, so it can only name what the key would do. Nothing before a row is
+// highlighted, or while p awaits a digit: row keys do nothing then.
+var ROW_LEGEND = [
+  ["console", "console"], ["startConsole", "console"], ["start", "start"], ["stop", "stop"], ["restart", "restart"],
+  ["edit", "edit"], ["duplicate", "duplicate"], ["startForwarding", "agents"], ["secrets", "secrets"],
+  ["logs", "log"], ["remove", "delete"], ["copySsh", "copy ssh"], ["copy", "copy name"]
+]
+
+function rowLegend(row, state, view) {
+  if (!row || !view || !view.active || view.presetArmed) return ""
+  var out = []
+  for (var i = 0; i < ROW_LEGEND.length; i++) {
+    var a = actionFor(row, state, ROW_LEGEND[i][0])
+    if (a && a.enabled) out.push(a.key + " " + ROW_LEGEND[i][1])
+  }
+  return out.join("   ")
+}
+
+// The footer's buttons: [{key, label, act}]. While p awaits a digit they are
+// the presets, so the mouse can pick one. actions is listActions' answer.
+function listLegend(actions, view) {
+  var a = actions || {}
+  var v = view || {}
+  var out = []
+  function add(key, label, act) { out.push({ key: key, label: label, act: act }) }
+  if (v.presetArmed) {
+    for (var i = 0; i < (v.presets || []).length; i++) add(String(i + 1), v.presets[i].label, "preset")
+    add("esc", "cancel", "cancelPreset")
+    return out
+  }
+  if (a.create) add("c", "create", "create")
+  if (a.assist) add("i", "describe", "describe")
+  if (a.presetPick) add("p", "preset", "armPreset")
+  if (a.apply) add("a", "apply", "apply")
+  if (v.log) add("o", "log", "log")
+  add("v", v.overview ? "list" : "overview", "view")
+  add("z", v.showStopped ? "running only" : "show all", "stopped")
+  add("n", v.byName ? "running first" : "sort by name", "sort")
+  add("?", "keys", "help")
+  add("esc", "close", "close")
+  return out
+}
+
 // Keys that belong to the list rather than a row.
 function listActions(state, c, presetCount) {
   var s = state || {}
@@ -2797,6 +2854,21 @@ function staleList(flags) {
   if (f.pending) out.push("pending")
   if (f.help) out.push("help")
   return out
+}
+
+// The same in words, for the line above the footer.
+function staleText(list) {
+  var names = { vms: "disposable VMs", units: "permanent VMs", pending: "queued changes", help: "nixarchy's features" }
+  var what = (list || []).map(function(key) { return names[key] })
+  if (!what.length) return ""
+  var last = what.pop()
+  return "May be out of date: the last check" + (what.length ? "s of " + what.join(", ") + " and " : " of ") + last + " failed"
+}
+
+// An impatient second Enter, just after the agent filled the form, must not
+// create a VM nobody has looked at.
+function enterTooSoon(filledAt, now) {
+  return filledAt > 0 && now >= filledAt && now - filledAt < 700
 }
 
 // The footer while a mutation runs. The escape is only ever offered for a hold
