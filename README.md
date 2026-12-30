@@ -27,7 +27,7 @@ in two forms:
 Both share one state, so a job started in one is visible, and locked, in the
 other.
 
-[![The menu: two running disposable VMs and a permanent VM pending apply, in one list](docs/img/menu.png)](https://olafkfreund.github.io/nixarchy-microvm/)
+[![The menu: a running and a stopped disposable VM and a permanent VM pending apply, in one list](docs/img/menu.png)](https://olafkfreund.github.io/nixarchy-microvm/)
 
 The showcase, with real captures and recordings, is at
 [olafkfreund.github.io/nixarchy-microvm](https://olafkfreund.github.io/nixarchy-microvm/).
