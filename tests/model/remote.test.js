@@ -14,6 +14,8 @@ const run = argv => cp.spawnSync(argv[0], argv.slice(1), { encoding: "utf8" })
 
 // ---- step 1: names and the hosts file
 
+const included = (home, list) => { const argv = Model.sshFilesArgv(run(Model.sshIncludeArgv(home, list)).stdout); return Model.parseSshFiles(argv ? run(argv).stdout : "") }
+
 test("parseSshConfig offers plain names only", () => {
   const c = Model.parseSshConfig([
     "# Host commented", "Host box media", "  HostName 10.0.0.1", "HOST=lab", "host = \"quoted\" b.example.org",
@@ -57,11 +59,11 @@ test("the two reads find what ssh would, one level deep and bounded", () => {
     fs.symlinkSync(path.join(ssh, "two"), path.join(ssh, "conf.d/link"))
     const first = Model.parseSshFiles(run(Model.sshConfigArgv(home)).stdout)
     eq(first.names, ["main"])
-    const second = Model.parseSshFiles(run(Model.sshIncludeArgv(home, first.includes)).stdout)
+    const second = included(home, first.includes)
     eq(second.names.sort(), ["full", "inc-a", "one", "two"])
     eq(second.skipped, 1)
     // A wildcard in one include does not reach into a folder another one names.
-    const both = Model.parseSshFiles(run(Model.sshIncludeArgv(home, ["o*", "conf.*", "conf.d/a"])).stdout)
+    const both = included(home, ["o*", "conf.*", "conf.d/a"])
     eq(both.names.sort(), ["inc-a", "one"])
     eq(run(Model.sshConfigArgv(path.join(home, "none"))).stdout, "")
   })
@@ -332,4 +334,23 @@ test("a permanent VM waits for its line, so it is never wrongly called the flake
 test("a connection lost after the login says so, not ssh's stand-in address", () => {
   eq(Model.remoteProblem(255, "Connection closed by UNKNOWN port 65535\r\n", "box"), "The connection was lost · u tries again")
   eq(Model.remoteProblem(255, "", "box"), "The connection was lost · u tries again")
+})
+
+// ---- the diff review's findings
+
+test("no more than 32 included files are read, not just parsed", () => {
+  const raw = Array.from({ length: 40 }, (_, i) => "\x1e/h/.ssh/d/f" + String(i).padStart(2, "0")).join("")
+  const argv = Model.sshFilesArgv(raw)
+  eq(argv.filter(a => a.startsWith("/h/")).length, 32)
+  ok(argv.indexOf("cat") > 0)
+  ok(Model.sshIncludeArgv("/h", ["d/*"]).indexOf("cat") < 0, "listing must not read")
+  eq(Model.sshFilesSkipped(raw), 8)
+  eq(Model.sshFilesArgv(""), null)
+  eq(Model.sshFilesArgv("\x1e-delete\x1erelative"), null)
+})
+
+test("an empty list that could not be refreshed says so", () => {
+  const at = problem => Model.emptyText({ remote: { host: "box", phase: "ready", loaded: true, problem }, everLoaded: true, reachable: true, showStopped: true })
+  eq(at("list failed"), "list failed")
+  eq(at(""), "No VMs on box")
 })

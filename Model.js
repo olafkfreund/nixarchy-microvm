@@ -971,6 +971,7 @@ function emptyText(state) {
   if (!state.everLoaded) return "Loading…"
   if (!state.reachable) return "nixarchy-vm is not on PATH"
   if (state.filtered) return "Nothing matches that filter"
+  if (remote && remote.problem) return remote.problem
   if (state.upstreamError) return state.upstreamError
   if (state.listError) return "VM list failed: " + state.listError
   if (!state.showStopped) return "No running VMs" + (!(state.hidden > 0) ? ""
@@ -1771,6 +1772,8 @@ function sshConfigArgv(home) {
   return h ? ["timeout", "2", "find", "-L", h + "/.ssh/config", "-maxdepth", "0", "-type", "f"].concat(SSH_FILE_PRINT) : null
 }
 
+// Lists the included files; sshFilesArgv then reads the first of them, so a
+// folder with thousands is never read whole.
 function sshIncludeArgv(home, includes) {
   var dirs = []
   var match = []
@@ -1784,8 +1787,19 @@ function sshIncludeArgv(home, includes) {
     match = match.concat(match.length ? ["-o"] : [], ["(", "-path", base + inc.name, "!", "-path", base + "*/*"],
       inc.name.charAt(0) === "." ? [] : ["!", "-path", base + ".*"], [")"])
   }
-  return dirs.length ? ["timeout", "2", "find", "-L"].concat(dirs, ["-maxdepth", "1", "-type", "f", "("], match, [")"], SSH_FILE_PRINT) : null
+  return dirs.length ? ["timeout", "2", "find", "-L"].concat(dirs, ["-maxdepth", "1", "-type", "f", "("], match, [")", "-printf", "\\036%p"]) : null
 }
+
+function sshFileList(raw) {
+  return String(raw || "").split("\x1e").filter(function(p) { return p.charAt(0) === "/" && !hasControlChars(p) }).sort()
+}
+
+function sshFilesArgv(raw) {
+  var files = sshFileList(raw).slice(0, SSH_FILE_LIMIT)
+  return files.length ? ["timeout", "2", "find", "-L"].concat(files, ["-maxdepth", "0", "-type", "f"], SSH_FILE_PRINT) : null
+}
+
+function sshFilesSkipped(raw) { return Math.max(0, sshFileList(raw).length - SSH_FILE_LIMIT) }
 
 // What either read printed. skipped: files too large, or past the limit.
 function parseSshFiles(raw) {

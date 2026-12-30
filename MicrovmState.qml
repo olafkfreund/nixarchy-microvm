@@ -298,10 +298,18 @@ Singleton {
     root.hostsProblem = ""
     hostsFile.reload()
     var argv = Model.sshConfigArgv(root.home)
-    if (!argv || sshConfigProcess.running || sshIncludeProcess.running) return
+    if (!argv || sshConfigProcess.running || sshIncludeProcess.running || sshFilesProcess.running) return
     root.sshReads += 1
     sshConfigProcess.command = argv
     sshConfigProcess.running = true
+  }
+
+  // find exits 1 for a file that is missing or not readable, and what it printed
+  // is whole. More than that means it was cut off, perhaps inside a name.
+  function sshCut(code) {
+    if (code <= 1) return false
+    root.hostsProblem = "~/.ssh/config could not be read in time; leave and press h to try again"
+    return true
   }
 
   // Shows a host, or this machine for "". Picking the shown one again starts
@@ -342,7 +350,7 @@ Singleton {
   // What changes something acts on this machine only, whatever is on screen.
   function localOnly() {
     if (root.remoteHost === "") return true
-    root.lastError = "Not on a remote host yet; h switches back to this machine"
+    root.lastError = "Not on a remote host yet; h in the list switches back to this machine"
     return false
   }
 
@@ -374,9 +382,10 @@ Singleton {
   Process {
     id: sshConfigProcess
     stdout: StdioCollector { id: sshConfigOut; waitForEnd: true }
-    onExited: {
+    onExited: function(code) {
+      if (root.sshCut(code)) return
       var read = Model.parseSshFiles(sshConfigOut.text)
-      sshIncludeProcess.first = read
+      sshFilesProcess.first = read
       var argv = Model.sshIncludeArgv(root.home, read.includes)
       if (!argv) { root.sshNames = read.names; root.sshSkipped = read.skipped; return }
       sshIncludeProcess.command = argv
@@ -386,11 +395,25 @@ Singleton {
 
   Process {
     id: sshIncludeProcess
-    property var first: null
     stdout: StdioCollector { id: sshIncludeOut; waitForEnd: true }
-    onExited: {
-      var more = Model.parseSshFiles(sshIncludeOut.text)
-      root.sshSkipped = first.skipped + more.skipped
+    onExited: function(code) {
+      if (root.sshCut(code)) return
+      var first = sshFilesProcess.first
+      var argv = Model.sshFilesArgv(sshIncludeOut.text)
+      if (!argv) { root.sshNames = first.names; root.sshSkipped = first.skipped; return }
+      sshFilesProcess.command = argv
+      sshFilesProcess.running = true
+    }
+  }
+
+  Process {
+    id: sshFilesProcess
+    property var first: null
+    stdout: StdioCollector { id: sshFilesOut; waitForEnd: true }
+    onExited: function(code) {
+      if (root.sshCut(code)) return
+      var more = Model.parseSshFiles(sshFilesOut.text)
+      root.sshSkipped = first.skipped + more.skipped + Model.sshFilesSkipped(sshIncludeOut.text)
       root.sshNames = first.names.concat(more.names.filter(function(n) { return first.names.indexOf(n) === -1 }))
     }
   }
@@ -417,9 +440,9 @@ Singleton {
     if (root.remote) root.remote.poll()
   }
 
-  // u: also tries a failed host again.
+  // u: also starts over on a host that failed, or whose nixarchy was too old.
   function refreshNow() {
-    if (root.remote && root.remote.phase === "failed") root.showHost(root.remoteHost)
+    if (root.remote && (root.remote.phase === "failed" || root.remote.features.upstreamError)) root.showHost(root.remoteHost)
     root.refresh()
     root.readPresets()
   }
@@ -935,7 +958,7 @@ Singleton {
   function agentBusyFor(owner) { return agentProcess.running && root.agentOwner !== owner }
 
   function askAgent(prompt, owner) {
-    if (root.remoteHost !== "") { root.agentError = "Switch back to this machine first (h in the list)"; return false }
+    if (root.remoteHost !== "") return "remote"
     if (root.agentBusyFor(owner)) return "busy"
     root.agentOwner = owner
     // Every refusal says why. Returning a bare false left the user pressing i

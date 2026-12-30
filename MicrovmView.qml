@@ -536,7 +536,7 @@ FocusScope {
     var row = MicrovmState.hostRows[index]
     if (!row) return
     root.hostIndex = index
-    root.hostNotice = row.shown ? "" : MicrovmState.showHost(row.name)
+    root.hostNotice = row.shown && !(MicrovmState.remote && MicrovmState.remote.phase === "failed") ? "" : MicrovmState.showHost(row.name)
     if (root.hostNotice === "") setMode("list")
   }
 
@@ -933,11 +933,15 @@ FocusScope {
           fontSize: root.fontSize
           surface: root.surface
           thinking: MicrovmState.thinking && MicrovmState.agentOwner === root.surface
-          agentError: MicrovmState.agentOwner === root.surface ? MicrovmState.agentError : root.agentNotice
+          agentError: root.agentNotice !== "" ? root.agentNotice : MicrovmState.agentOwner === root.surface ? MicrovmState.agentError : ""
           onSubmitted: function(form) { root.submitForm(form) }
           onReviewRequested: function(form) { root.openReview(form) }
           onCanceled: root.setMode("list")
-          onDescribeRequested: function(text) { if (MicrovmState.askAgent(text, root.surface) === "busy") root.agentNotice = root.otherSurfaceText }
+          onDescribeRequested: function(text) {
+            var said = MicrovmState.askAgent(text, root.surface)
+            root.agentNotice = said === "busy" ? root.otherSurfaceText
+              : said === "remote" ? "switch back to this machine first: esc, then h" : ""
+          }
           onCancelAgentRequested: MicrovmState.cancelAgent(root.surface)
 
           // The agent's proposal, once it arrives: converted per field,
