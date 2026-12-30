@@ -114,7 +114,6 @@ B2 affects hosts with a nixarchy older than 2026-12-01.
 
 ## Open questions
 
-1. B1: forward nothing unless picked, or accept nixarchy's default for
-   `nixarchy-clone` and correct the docs? Recommended: nothing unless picked,
-   as the docs already promise. A clone that relied on the default will then
-   need `f` to start with forwarding.
+None. Decided by the owner on 2026-12-30: B1 forwards nothing unless the user
+picks it. A clone that relied on nixarchy's default needs `f` to start with
+forwarding.
