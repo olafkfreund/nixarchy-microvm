@@ -62,6 +62,10 @@ The walkthrough, from install to troubleshooting, is
   start failed, a delete gave up waiting, or a permanent unit failed. Text is a
   VM name and a fixed phrase, never command output. The bar icon shows the
   running count, `•` while a change waits for apply, and `…` during a build.
+- **Looks at your other machines.** `h` lists the hosts in your
+  `~/.ssh/config`; turn one on and pick it, and the same list shows its VMs,
+  with their consoles and logs. Nothing on another host can be changed yet. See
+  [Remote hosts](#remote-hosts).
 - **One change at a time.** While a start, stop, delete, create or edit runs,
   every other change is refused with a reason, from either surface, and
   create-and-start and stop-and-delete hold the lock from start to finish.
@@ -120,6 +124,7 @@ was, on whichever row moves up into the slot.
 | `v` | Switch between the list and the overview |
 | `z` | Show running VMs only, or all of them. Until the shell restarts, in both surfaces |
 | `n` | Sort by name, or running first. Until the shell restarts, in both surfaces |
+| `h` | Hosts: turn one on, and show its VMs or this machine's |
 | `tab` `shift+tab` | Switch to the next / previous bar panel |
 | `X` | Give up on a change that has been running over a minute |
 | `?` | Show this list |
@@ -155,6 +160,15 @@ terminal, and Ctrl-] leaves it running.
 | `enter` on Describe | Ask the agent; `esc` cancels the call. The cursor then goes to the name, and Enter does nothing for a moment so you can look first |
 | `esc` | Cancel |
 
+### Hosts
+
+| Key | Does |
+| --- | --- |
+| `j` `k` `↑` `↓` | Move between hosts |
+| `space` | Turn a host on or off (or click its box) |
+| `enter` | Show that host's VMs (or click its name) |
+| `esc` `h` | Back to the list |
+
 ### Secrets
 
 | Key | Does |
@@ -182,6 +196,25 @@ name where nixarchy would forward them by default, as it does for a
 | `PageUp` `PgDn` | Scroll a screenful |
 | `G` `end` | Jump to the end and follow |
 | `esc` | Back to the list; the job keeps running |
+
+## Remote hosts
+
+`h` lists this machine and every host named in `~/.ssh/config`. All are off
+until you turn one on; only a host that is on, and that you picked, is ever
+contacted, and only while the panel or the menu is open. Opening either always
+starts on this machine, and the bar icon counts this machine's VMs only.
+
+- On a remote host you can read the list, open consoles, follow logs and copy
+  names. Every key that would change something says so and does nothing.
+- It uses your own `ssh` and its configuration, and never asks for anything:
+  the login must work without a password prompt, and the host key must already
+  be known. Run `ssh HOST` once in a terminal to see to both.
+- Your SSH agent and ports are never forwarded to the host, whatever your
+  configuration says.
+- The host needs nixarchy, and `sh` or `bash` as your login shell there.
+
+The hosts you turned on are kept in `~/.config/nixarchy/microvm/hosts`, one
+name per line. More in [`docs/usage.md`](docs/usage.md#vms-on-another-host).
 
 ## Presets
 

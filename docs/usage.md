@@ -35,6 +35,7 @@ and `nixarchy-apply`, which rebuilds your system.
 - **`timeout`**, **`find`** and **`cat`**, to read presets.
 - **`omarchy-launch-tui`**, **`omarchy-launch-floating-terminal-with-presentation`**
   and **`wl-copy`**: Omarchy ships all three.
+- **`ssh`**, only for VMs on another host; that host needs nixarchy too.
 - **`notify-send`** for notifications and **`hyprctl`** to focus a console
   that is already open.
 - **nixarchy.pkg**, with `opt replace` (nixarchy-pkg#19, shipped 2026-09-19),
@@ -299,6 +300,33 @@ restarts.
 streaming the build into the panel; `l` follows its log in a terminal. Both
 work the same as on a permanent VM.
 
+### VMs on another host
+
+1. Make sure `ssh HOST` works in a terminal without asking for a password, and
+   that HOST is a name in `~/.ssh/config` (files it includes count; patterns
+   such as `web-*` and `Match` blocks do not).
+2. Press `h`, move to the host and press `space` to turn it on.
+3. Press `enter`. The title becomes *MicroVMs on HOST* and the list shows that
+   machine's VMs. `h`, then `enter` on *This machine*, goes back; so does
+   closing the panel.
+
+`enter` on a VM opens its console and `l` its log, each in a terminal whose
+title names the VM and the host. A permanent VM's console is an SSH login from
+this machine through the host, so your private key stays here; the first time,
+`ssh` shows the VM's own key and asks you to confirm it.
+
+Nothing on another host can be changed yet, and the overview has no live
+figures there. A change you started on this machine carries on meanwhile, and
+the footer says *on this machine* beside it.
+
+One login serves the whole visit. It is closed when you leave the host or close
+the panel, and lapses by itself within 15 seconds if the shell stops. A failed
+login is never repeated by itself; `u` tries again.
+
+The hosts you turned on are in `~/.config/nixarchy/microvm/hosts`, one per
+line. If you add anything else to that file, a comment for example, it is still
+read but no longer rewritten from here.
+
 ### Secrets
 
 1. Select a disposable VM and press `t`.
@@ -488,6 +516,21 @@ names the file and the cause: `not valid JSON`, `unknown key "…"`, `wrong
 type: <key>`, `too many shares (over 16)`, `too long: <key>`, or `too large
 (over 16 KiB)`. Fix the file, leave the form with `esc`, press `u` on the
 list to read them again, and open the form again.
+
+**A remote host does not show.** The list says why:
+
+| Message | What to do |
+| --- | --- |
+| Its host key is not known here | Run `ssh HOST` in a terminal and check the key it shows |
+| Its host key has changed | Find out why first: a reinstalled host, or not the machine you think |
+| It refused the login | Run `ssh HOST` in a terminal; a key that needs a passphrase must be in your agent |
+| Cannot reach it | Is it on, and is its address right? |
+| It did not answer in time | The host is very slow or hangs |
+| The connection was lost | The host or the network went away; the rows stay, marked out of date |
+| nixarchy is not installed there | Install or update nixarchy on that host |
+| The host's answer was not understood | A login script there prints something; keep it quiet for non-interactive shells |
+
+`u` tries again after each.
 
 **Nothing happens on a key.** A command is missing (see Requirements), or the
 key does not apply to that row: the line above the footer says why.

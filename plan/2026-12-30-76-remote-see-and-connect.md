@@ -316,6 +316,7 @@ versions. No other format changes.
 - 4: `node tests/run.js` → 274 passed, 0 failed; `qmllint` on 10 files → rc 0
 - 4: `offscreen r4: hosts file with a comment, unreadable, read-only, in a read-only folder` → each refused with its reason, bytes unchanged, nothing turned on
 - 5: `offscreen r1 and r4, real view, keys and mouse` → 40 and 14 ok, 0 bad; older checks 28 and 19 ok, 0 bad
+- 6: `node tests/run.js` → 274 passed, 0 failed (the key table test included); `nix flake check` → all checks passed; `--all-systems --no-build` → rc 0
 
 ## Review triage
 

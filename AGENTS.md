@@ -39,7 +39,8 @@ form, never for an action.
 | `schema.json` | The JSON Schema handed to the agent. One copy, read at runtime and by the tests. |
 | `qmldir` | Declares `MicrovmState` a singleton, so the bar and the menu share one instance. |
 | `MicrovmState.qml` | Data, polling, the upstream verdict, the operation lock, the stream log, the agent call, and every `Process`. |
-| `MicrovmView.qml` | Interaction: modes (list / form / review / log), cursor, filter, confirmations, keys. Shared by both surfaces. |
+| `RemoteHost.qml` | One visit to another host over ssh, read-only: the login, its polls, its rows, its close. `MicrovmState` makes one per pick. |
+| `MicrovmView.qml` | Interaction: modes (list / form / review / log / hosts), cursor, filter, confirmations, keys. Shared by both surfaces. |
 | `VmList.qml`, `CreateForm.qml`, `LogView.qml`, `ShortcutSheet.qml`, `StepBar.qml` | Drawing pieces used by the view. |
 | `Panel.qml` | The bar widget host: glyph, `KeyboardPanel` popup, and IPC target `nixarchy.microvm.bar`. |
 | `Menu.qml` | The menu host (manifest kind `menu`). A full-screen, undimmed layer that only catches a click outside the card; the card is sized and placed from the focused screen (`Model.menuGeometry`). |
@@ -203,7 +204,20 @@ is the check that keeps this paragraph honest.
   feature that needs it is hidden when it is missing. A missing command fails
   silently inside a QML `Process`, so document it as a requirement.
 - **Argv arrays only, never `sh -c`.** Every command is built in `Model.js` as an
-  array and returns `null` on invalid input.
+  array and returns `null` on invalid input. The one exception is
+  `Model.remoteArgv`: ssh hands a single string to a shell on the far side, so
+  every argument is single-quoted, and one holding a quote, a backslash, a
+  control or a non-ASCII character is refused, never repaired. No other function
+  builds an ssh command to a host.
+- **A remote host is only read, and only when picked.** *(by hand)* It must be on
+  in `~/.config/nixarchy/microvm/hosts`, picked, and a surface open; the reads
+  are the fixed table `REMOTE_READS`. Everything that changes something calls
+  `MicrovmState.localOnly()` first. The user's ssh configuration is read as text
+  (`Model.parseSshConfig`), never with `ssh -G`, which can run its `Match exec`
+  commands. A failed login is not retried without a key press.
+- **The hosts file is rewritten only when it was read whole.** *(by hand)* A line
+  that is not a host name, or a read error other than "not there", blocks
+  writing, and a change counts only once it is saved.
 - **The agent's reply is data for the form and nothing else.** `schema.json`
   goes *out* with the call, as `--json-schema`, to shape the model's answer; it
   is not a gate on the way back. The gate is the per-field conversion in
