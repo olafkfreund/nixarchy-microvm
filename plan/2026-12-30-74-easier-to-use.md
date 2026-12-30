@@ -23,7 +23,7 @@ files:
   - ShortcutSheet.qml
   - VmList.qml
   - StepBar.qml                      # new: a key hint with its buttons
-  - flake.nix                        # StepBar.qml in the package's files list
+  - flake.nix                        # StepBar.qml in the package; README.md in the test sandbox
   - tests/fixtures/theme-colors.json # new: text and background of 25 themes
   - tests/model/*.test.js
   - README.md
@@ -88,50 +88,63 @@ the failing run.
    Deps: none
    Traps: Model.js is pure, so no Qt calls; no hex colour in `Model.js`.
 2. `Model.js`: duplicate and SSH (D5, D6).
-   - `duplicateForm(row, rows, state)`: from `emptyForm`, `editing` unset. Shares
-     only when `state.shares`. Name: strip a trailing `-N`, take the next number
+   - `duplicateForm(row, rows)`: from `emptyForm`, `editing` unset. Shares are
+     always copied, with their mode. Name: strip a trailing `-N`, take the next number
      free among VMs of that kind, `""` if `isVmName` refuses it. Port: the next
      from the original's up to 65535 that no permanent row has, else `""`.
-   - `canDuplicate(row, templates)`: false for an old-style name, a template not
-     in the catalogue for that kind, and a permanent row that is not `managed`.
+   - `canDuplicate(row, state)`: false for an old-style name, a template shown as
+     "?", a permanent row that is not `managed`, and a row with shares when
+     `state.shares` is off, so shares are never dropped unseen. A template that
+     has left the catalogue is caught by the form, which has it.
    - Split `sshArgv` (1760): `sshCommand(port, key, keys, home)` returns the ssh
      part, and `sshArgv` puts the terminal around it. `sshCommandText` joins it,
      putting single quotes around a part with a character outside
-     `[A-Za-z0-9@%+=:,./_-]`, and returns `""` if one holds a quote or a control
-     character. `copyTextArgv(text)` is `wl-copy --trim-newline -- <text>`.
+     `[A-Za-z0-9@%+=:,./_-]`, and writing a quote inside it as `'\''`. It refuses
+     nothing, so an offered `Y` always has a text. `copyTextArgv(text)` is `wl-copy --trim-newline -- <text>`.
    - `actionsFor` (1889): `duplicate` on `d`, never waits for the lock, like `c`;
      `copySsh` on `Y`, exactly where the permanent `console` is offered. The
      permanent one needs `pkgScript`. `portText(row)`: "SSH port N" or "".
    - `SHORTCUTS` (35) gets `d` and `Y`.
    → verify by `node tests/run.js`: what is and is not copied; the name and port
-   rules, a full port range included; where neither action is offered; the
-   copied text equals the console's command; a home path with a space.
+   rules, a full port range included; where neither action is offered; a
+   writable share with the feature off. The copied text, read back by a real
+   `sh` through `printf`, gives the console's arguments exactly: with a key,
+   with no matching key, and with a home path that has a space and a quote.
    Deps: 1
    Traps: argv arrays only; the text is copied, never run; existing exact
    action-list tests change by the additions only.
 3. `Model.js`: footer, note, order and Enter (D2, D7, D8, D9).
-   - `rowLegend(row, state)`: enabled actions only, in the order enter s r m d f
-     t l x Y y, as `key label` with one word or two each.
-   - `listLegend(state)`: `[{key, label, act}]` for create, describe, preset,
-     apply, log, view, hide or show stopped, sort, keys, close. Only what works
-     now, from `listActions`.
+   - `rowLegend(row, state, view)`: enabled actions only, in the order enter s r
+     m d f t l x Y y, as `key label` with one word or two each. `view` is
+     `{active, presetArmed}`: "" when no row is highlighted yet or a preset key
+     is awaited, because row keys do nothing then.
+   - `listLegend(state, view)`: `[{key, label, act}]` for create, describe,
+     preset, apply, log, view, "running only" or "show all", sort, keys, close.
+     Only what works now, from `listActions`. While a preset is awaited it is the
+     presets themselves and Cancel, so the mouse can choose one.
    - `footerText(rows, hidden)` adds "N hidden". `emptyText` names `z` when only
      stopped VMs exist.
    - `staleText(list)` over `staleList`'s names (2699): "" when none.
    - `rowsFor(rows, home, byName)`: plain name order, then kind.
    - `enterTooSoon(filledAt, now)`: true from 0 up to 700 ms after.
    - `SHORTCUTS` gets `z` and `n`.
-   → verify by `node tests/run.js`: every legend key is one `actionsFor` offers,
-   for every kind and state; both orders; the text per stale flag; the Enter
-   limits, a clock that went back included.
+   → verify by `node tests/run.js`: the exact legend for each kind and runtime,
+   for no highlight and for an awaited preset; both orders, with the highlight
+   on the same `kind:name` after a change; the hidden count with stopped,
+   failed, pending and filtered rows; the text per stale flag; the Enter limits,
+   a clock that went back included.
    Deps: 2
    Traps: the `mutating` line and `footerLine` keep their behaviour.
 4. QML colours (D4): `MicrovmView.qml:17` computes `dim` once from its text
    colour and `Commons.Color.popups.background`. `CreateForm.qml:31`,
    `LogView.qml:22`, `ShortcutSheet.qml:20` and `VmList.qml:41` take it as a
    property. The five `opacity: 0.65` key hints use it and lose the opacity.
-   → verify by `git grep -n 'Qt.darker\|opacity: 0.65' -- '*.qml'` finding
-   nothing, `nix flake check`, `qmllint` without syntax errors
+   No text is faded as a whole any more: the pending row and card (VmList 206,
+   400) drop `opacity: 0.7`, since the pulsing dot and "starting…" say it, and
+   the description being sent (CreateForm 394) uses `dim` instead of 0.45.
+   Disabled icons keep theirs.
+   → verify by `git grep -n 'Qt.darker\|opacity: 0.65\|? 0.7 :\|? 0.45 :' -- '*.qml'`
+   finding nothing, `nix flake check`, `qmllint` without syntax errors
    Deps: 1
    Traps: `(checked: colours)`; every use of the four files passes `dim`.
 5. QML state and list (D2, D5 to D8).
@@ -140,9 +153,11 @@ the failing run.
      `copySsh(row)` beside `copyName` (759), refused unless `actionFor` offers
      it. `status` reports both choices.
    - `MicrovmView.qml`: keys `z` and `n` in `handleTextKey` (568); `d` and `Y`
-     join the row keys (613), and `dispatch` handles both verbs; `openDuplicate`
+     join the row keys (611), and `dispatch` handles both verbs; `openDuplicate`
      like `openEdit`. Footer (1320-1392): note, row legend, counts, `listLegend`
-     as small `Button`s in a `Flow`. A New VM button in the header (709).
+     as small `Button`s in a `Flow`. A New VM button in the header (709), only in
+     the list and only when `listActions.create`, so it cannot replace a form
+     being filled in.
    - `CreateForm.qml`: `startDuplicate(row)` like `startEdit` (115), title
      "New VM, like NAME", cursor on the name.
    - `VmList.qml`: the port text on both layouts; on cards, `ActionButtons` (224)
@@ -160,7 +175,8 @@ the failing run.
    - Form (597-625): Create, Save or Review → `submit()`; Cancel →
      `canceled()`; Ask the agent → `describeRequested`; Stop asking →
      `cancelAgentRequested`, both only when the description field exists.
-     `formChrome` (92) counts the bar.
+     `formChrome` (92) counts the bar. On the preset row each preset is a button
+     that calls `pickPreset`.
    - Review (947): Write it → `submitForm(reviewForm)`, disabled when there are
      no commands to run; Back. Secrets (1158): Import, Clear all, Back; three
      source texts, each clickable. Log (127): Follow, Back.
@@ -168,7 +184,7 @@ the failing run.
      the selecting one (402), that calls `moveFieldTo` and then `activate`.
    - Agent reply (816-833): cursor to the name, `filledAt` set after `begin()`;
      Enter in `navKey` is swallowed while `enterTooSoon`.
-   - `flake.nix`: `StepBar.qml` in `files`.
+   - `flake.nix`: `StepBar.qml` in `files` (15).
    → verify by `nix flake check` (`files-list`), `qmllint`; behaviour in step 8
    Deps: 5
    Traps: "Clear all" keeps its question; the help sheet still covers and holds
@@ -176,39 +192,51 @@ the failing run.
 7. Docs (D10): README key tables, `docs/usage.md` (buttons, duplicate, SSH
    command, hide and sort, the note), `AGENTS.md` layout row. A Node test that
    every key named by `actionsFor` and `listLegend` is in `SHORTCUTS` and in the
-   README's key table.
+   README's key table. `flake.nix` (89): the check copies `README.md` beside the
+   tests, or that test cannot run there.
    → verify by `node tests/run.js` (red before the README change), `nix flake check`
    Deps: 6
    Traps: never the words of the `pacman` check.
-8. Live check, `AGENTS.md` "Verifying live", with new VMs `t1` and `t2`, on an
-   empty workspace. About 15 minutes; ask the owner first.
-   - The owner's bar has no microvm widget. Add it to a copy of `shell.json`
-     while the shell is stopped, and put the original back at the end. If the
-     owner would rather not, the popup is checked in the narrow card only and
-     that is reported.
-   - Mouse only: create `t1`; edit `t2`'s template; ask the agent and stop it;
-     ask again and read the result; import a made-up secret into `t1` through
-     the terminal source and clear it; open and leave the log; review a
-     temporary `p1` line and go back.
+8. Live check, `AGENTS.md` "Verifying live", on an empty workspace. About 15
+   minutes; ask the owner first.
+   - Setup: save the VM list, `apps.nix`, `services.nix` and `shell.json`. Stop if
+     any `t*` name to be used exists. Create `t1` (running) and `t2` (stopped)
+     from a terminal, and a `p1` line with nixarchy.pkg's writer. Log every
+     `nixarchy-vm`, `nixarchy-pkg` and `claude` command line.
+   - The popup needs the bar widget, which the owner's bar does not have. Add it
+     to `shell.json` while the shell is stopped and put the original back at the
+     end. Without the real popup the popup checks stay open, and so does the PR.
+   - Mouse only: create `t3` with New VM; create from a temporary preset, from
+     the footer and from the form's row, and cancel; edit `t2`'s template; edit
+     `p1`'s memory, review it, go back, review again and press Write it (one
+     `opt replace`, the new value in the line); ask the agent and stop it; import
+     a made-up secret into `t1` through the terminal source and clear it; open
+     and leave the log.
    - A click on the Start it now row selects; a click on its box changes it. The
      same for the kind.
-   - Duplicate `t1` to `t2`'s next name and cancel: nothing created.
+   - Duplicate `t1`: the form shows its settings and the next free name. Cancel:
+     nothing created.
+   - One real agent request, then Enter twice at once when the reply lands: the
+     cursor is on the name, the log shows one `claude` call and no create. After
+     a second, Enter creates that one VM.
    - The list stays still while the highlight moves over running, stopped and
      permanent rows. Popup and menu at text size 12 and one size larger.
-   - `z` and `n` in the menu show in the popup.
+   - `z` and `n` in the menu show in the popup, and the highlight stays on its VM.
+   - While `t1` restarts from one surface, Create in the other is refused as busy.
    - With a `systemctl` in front that fails on demand: the note appears, and
      goes away when it works again.
-   - After a reply, Enter twice at once creates nothing.
    - Keys only: create, edit, review, secrets and log as before.
-   - One light and one dark theme: secondary text reads clearly. The owner's
-     theme is put back.
-   → verify by each result above, then `apps.nix`, `services.nix` and
-   `shell.json` identical to their copies, the owner's plugin link back, and a
-   healthy bar
+   - One light and one dark theme: secondary text reads clearly, also on a row
+     that is starting. The owner's theme is put back.
+   - Teardown, also after an early stop: remove `p1`, the preset and every VM the
+     log shows this test created, which takes the made-up secret with it.
+   → verify by each result above; then the VM list, `apps.nix`, `services.nix`
+   and `shell.json` equal to the saved ones apart from other sessions' VMs, the
+   owner's plugin link back, and a healthy bar
    Deps: 7
-   Traps: never `nixarchy-apply`; no VM other than `t1`, `t2` and their
-   duplicates; select rows by filter; change files only while the shell is
-   stopped; control lapses after 10 minutes without use.
+   Traps: never `nixarchy-apply`; touch no VM this test did not create; select
+   rows by filter; change files only while the shell is stopped; control lapses
+   after 10 minutes without use.
 
 ## Not proven before the merge
 
@@ -238,3 +266,13 @@ None yet.
 ## Evidence
 
 ## Review triage
+
+- codex r1: 8 findings
+- codex r1 F1 [blocker] the README test cannot run in nix flake check, which does not copy README.md => fixed (step 7)
+- codex r1 F2 [blocker] duplicate can drop shares unseen when the shares feature is off, and has no template catalogue => fixed (step 2)
+- codex r1 F3 [blocker] Y can be offered and copy nothing when the home path holds a quote => fixed (step 2, checked through a real sh)
+- codex r1 F4 the live check can pass without the real popup, the Write button or the focus after a reply => fixed (step 8)
+- codex r1 F5 New VM could replace a form being filled in, and the mouse cannot choose a preset => fixed (steps 3, 5 and 6)
+- codex r1 F6 a starting row fades all its text, below 4.5:1 even for the main text on 3 themes => fixed (step 4; measured here)
+- codex r1 F7 the legend and hide or sort tests miss no highlight, an awaited preset, the hidden count and the kept highlight => fixed (step 3)
+- codex r1 F8 the live check has no setup or teardown for its VMs => fixed (step 8)
