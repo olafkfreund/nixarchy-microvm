@@ -302,6 +302,14 @@ versions. No other format changes.
 - Permanent VMs of a host appear once its `apps.nix` has been read, not before:
   without the line each one claimed to be declared in the flake.
 - `VmList.qml` and `ShortcutSheet.qml` needed no change.
+- Step 8: no second machine was tried. The host the owner named is the one this
+  session runs on, so its real nixarchy was read over ssh through a throwaway
+  sshd on 127.0.0.1, without stand-ins. The desktop request for control expired
+  unanswered (the owner was at another machine), so no key was sent there: the
+  menu was opened by IPC only, and the bar popup not at all, because that bar
+  loads no target for this widget, with the owner's own build either.
+- `AGENTS.md` also gained "Install, configure and use", asked for by the owner
+  at step 8.
 
 ## Evidence
 
@@ -328,6 +336,20 @@ versions. No other format changes.
 - 7: `offscreen r5 and r6, one of two surfaces closed, then both` → the socket `nmv-…-1` is there after the first and gone after the second; 1 login direct, 2 through the jump (one each on the jump and the target)
 - 7: `offscreen r1, l and enter on "web" here, on boxa and on boxb` → `journalctl --user -u nixarchy-vm-web.service` and `nixarchy-vm console web`, run here, `ssh … -- boxa` and `ssh … -- boxb`; console windows `…-disposable-web`, `…-disposable-web.boxa`, `…-disposable-web.boxb`
 - 7: `node tests/run.js` → 276 passed, 0 failed; `nix flake check` → rc 0; `offscreen r1 to r8` → 90 ok, 0 bad; older checks 28 and 19 ok
+- 8: `the plugin's reads over ssh against the real nixarchy of this machine` → connect 147 ms, list 1.4 s, the same VMs and states as `nixarchy-vm list --json`; no permanent VM exists there, `systemctl list-units 'microvm@*' --all` prints nothing
+- 8: `the plugin's log and console commands for a test VM t1, over ssh` → 17 log lines; the console attached inside the guest (`t1 login: dev`, hostname t1); t1 removed after
+- 8: `build installed on the desktop, menu opened by IPC` → hosts button and `h hosts` shown, no plugin error in the log, bar healthy; the owner's plugin link back, `shell.json`, `apps.nix` and `services.nix` identical
+- 8: `offscreen pictures at 456 and 1028 px, dark and light palette` → list, hosts pane and failure read well
+- O1: `node tests/run.js` → 276 passed, the configuration and hosts file tests among them; `offscreen r1` → names listed, all off
+- O2: `offscreen r4, call log` → 0 ssh calls with a host on but not picked; `offscreen r1` → no reads in 4 s after closing
+- O3: `offscreen r1 and r4` → `h` and the header button open the pane, the title says "MicroVMs on boxa"
+- O4: `node tests/run.js` → remote rows equal local rows for the same answers; step 8 → equal to the real list
+- O5: `offscreen r1` → windows titled "web on boxa"; step 8 → a real console and log
+- O6: `offscreen r2 and r3` → each cause named
+- O7: `offscreen r7` → frozen server, the view answered in 85 ms
+- O8: `offscreen r5, sshd log` → 1 login in 30 s
+- O9: `offscreen r7, far side log` → only the five reads after every key and button
+- O10: `offscreen, the checks from before` → 28 and 19 ok, 0 bad; the menu with no host on looks as before apart from the button
 
 ## Review triage
 

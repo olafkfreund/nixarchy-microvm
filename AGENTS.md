@@ -31,6 +31,46 @@ form, never for an action.
 `flake.nix` packages the plugin for NixOS and nixarchy. The user guide is
 [`docs/usage.md`](docs/usage.md). The design is in `intent/`, `spec/` and `plan/`.
 
+## Install, configure and use
+
+For an agent asked to set the plugin up on somebody's machine, not to change it.
+The full guide is [`docs/usage.md`](docs/usage.md); the keys and settings are in
+[`README.md`](README.md). Say what you will change and get the owner's yes first:
+installing edits their configuration and enabling writes `shell.json`.
+
+1. **Check the host.** It needs nixarchy with the Omarchy shell.
+   ```bash
+   nixarchy-vm help | grep -e --detach        # nixarchy is new enough
+   ls ~/.config/omarchy/plugins/nixarchy.pkg  # only for permanent VMs
+   ```
+2. **Install.** On NixOS, add the flake input and set
+   `programs.nixarchy.plugins."nixarchy.microvm".src`, as in "Install on NixOS"
+   of the guide, and let the owner rebuild. Without Nix:
+   ```bash
+   omarchy plugin add https://github.com/olafkfreund/nixarchy-microvm
+   ```
+3. **Enable it once.**
+   ```bash
+   omarchy plugin enable nixarchy.microvm
+   ```
+4. **Check it.** The menu opens and closes with the same command:
+   ```bash
+   omarchy-shell shell toggle nixarchy.microvm '{}'
+   ```
+5. **Configure, if asked.** All of it is optional:
+
+   | What | Where |
+   | --- | --- |
+   | `refreshIntervalSec`, `showStopped`, `hideWhenEmpty`, `aiAssist`, `overviewByDefault`, `notify`, `showCount` | the bar widget's settings |
+   | A key (`SUPER + ALT + V`) | the Home Manager module, or `microvm-binds.lua`; then one line in `~/.config/hypr/bindings.lua` |
+   | A row in the Omarchy menu | `share/omarchy-menu.jsonc` |
+   | Presets for the create form | `~/.config/nixarchy/microvm/presets/<label>.json` |
+   | Other hosts to look at | a name in `~/.ssh/config`, then `h` and `space` in the plugin |
+6. **Use it.** `c` creates a VM, `enter` opens its console, `s` starts or stops,
+   `l` follows the log, `x` deletes, `h` shows another host, `?` lists every key.
+   From a terminal, `nixarchy-vm` does the same for disposable VMs. Never run
+   `nixarchy-apply` or delete a VM unless the owner asked for it.
+
 ## Layout
 
 | Path | Owns |
