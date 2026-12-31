@@ -37,18 +37,23 @@ Line numbers are those of c38bebf.
 ## Approved decisions (from the intent and spec)
 
 - One fixed table, `REMOTE_STEPS`, in `Model.js`: `create NAME --template T`,
-  `run --detach [--no-ssh-agent] [--no-gpg-agent] NAME`, `stop NAME`, `rm NAME`. Only
-  NAME and T vary. All go through `remoteArgv`. Limits: 90 s, and none for `run`.
+  `run --detach [--no-ssh-agent --no-gpg-agent] NAME`, `stop NAME`, `rm NAME`. Only
+  NAME and T vary. All go through `remoteArgv`. Limits: 90 s, `stop` 200 s, `run` none.
+- No start on a host whose help names an agent lane that cannot be turned off.
 - Two new reads: `templates` (once a login) and `linger` (each poll, `busctl`).
 - Restart is `stop` then `run`; delete of a running VM is `stop` then `rm`. The far
   `stop` returns 0 only when the VM is down, and `run` and `rm` refuse a running one.
   No remote wait loop.
-- `MicrovmState.opHost` is the `RemoteHost` object a change was started on; null here.
-  Every step of a chain uses it. The lock stays one for all hosts.
-- A question and the create form capture the object. It must still be on screen and
-  connected at yes; else nothing is sent.
-- `leave()` on `opHost` waits for the change. Picking that host again takes the same
-  object back. It cannot be turned off meanwhile.
+- A **target** is a value, `{host, pick}`, `{host: "", pick: 0}` for this machine.
+  `MicrovmState.opTarget` is the target of the running change; the `RemoteHost` object is
+  held with it. Every step of a chain uses it. The lock stays one for all hosts, and
+  covers what this panel sent.
+- A question and the create form, local ones too, carry their target. It must still be
+  on screen at yes, with a good list for a host; else nothing is sent, here or there.
+- The question fixes the chain: a changed state, template or owner means asking again.
+- The change ends once, after the last command exited or failed to start. A held
+  connection closes then, if it is not on screen. Picking that host again takes the
+  same object back. It cannot be turned off meanwhile.
 - `start`, `startConsole` and `restart` need linger "yes"; no answer is a refusal too.
 - Stop, restart and delete ask, with VM and host in the question. Start does not.
 - 255 or 124: "not known", and never repeated. `X` ends only the local ssh.
@@ -79,35 +84,42 @@ Line numbers are those of c38bebf.
      non-zero exit included, is "unknown". A failed `linger` or `templates` does not
      mark the list out of date.
    - `remoteStepArgv(host, socket, step, v)`, `v` = {name, template, templates, vms,
-     noForwarding}. `create`: `isVmName(name, "disposable")`, `isTemplate`. Others:
-     `isReportedName` and the name is in `vms`. Unknown step or bad value: null.
+     lanes, created}. `create`: `isVmName(name, "disposable")`, `isTemplate`, not in
+     `vms`. Others: `isReportedName` and in `vms`; `run` with `created: true` skips the
+     list, since it is only reached through that create's exit 0. Unknown step or bad value: null.
    - `remoteArgv` (2095): mode `step`, as `read` (shared socket only,
-     `ProxyCommand=false`), with `timeout 90`, or no `timeout` for `run`.
+     `ProxyCommand=false`), with `timeout 90` (`stop` 200), or no `timeout` for `run`.
+   - `laneFlags(help)`: every `--X-agent` in the help needs `--no-X-agent` and a known X;
+     returns the flags, or null, which refuses `run`. No lane named: no flags.
    - `remoteChain(verb, row or form, state)` → the list of step names, or null.
    - `remoteStepFailure({verb, name, host, code, stdout, stderr})`: the "not known"
-     text for 255 and 124, else what `processFailure` (3176) says, with the host.
+     text for 255 and 124, else what `processFailure` (3176) says. VM and host are always
+     in it, also when stderr names neither.
    → verify by `node tests/run.js`: each command exactly; names with quotes, `-x`,
    spaces, newlines, or not in the list refused; no output of any step contains
    `--force`, `--share`, `--ssh-agent`, `secret`; round trip through sh and bash as at
-   remote.test.js:110
+   remote.test.js:110; `laneFlags` on both lanes, none, a lane without its `--no-`, an
+   unknown lane; create then run from a name absent from the list
    Deps: none
    Traps: `isReportedName` also accepts old names; `oldStyleName` rows stay without
    actions (2334).
 2. `Model.js`: offers, questions and the form (D4, D5, D6).
    - `REMOTE_VERBS` (2330) and the filter (2369): console and logs for all, plus the
-     five for disposable rows. `remoteState` (2189) gains `live`, `linger`, `mutating`,
-     `noForwarding`. Not live: console, logs, copy. Linger not "yes": also without
+     five for disposable rows. `remoteState` (2189) gains `live` (phase ready, a list
+     was read, the last list read succeeded), `linger`, `lanes`, `mutating`. Not live: console, logs, copy. Linger not "yes": also without
      start, startConsole, restart.
    - `hiddenReason` (2478 on): not connected, lingering off, could not check, not yet.
    - `changesSomething` (2184): `c`, `s`, `r`, `x` leave the refused set on a
      disposable row; on a permanent one the reason comes from `hiddenReason`.
    - `listActions` (2466): `create` for a live remote; all others stay off.
+   - `sameTarget(a, b)`; `sameVm(asked, now)`: runtime, template, owner.
    - `remoteQuestion(verb, row, host)`; `hostTail(host, shown)` gives " on HOST",
      " on this machine" or "".
    - The form: `visibleFields` (1580) with `remote: true` leaves name, template and
      start now, no kind choice. `validateForm` (1358): permanent, shares or editing are
-     errors on a remote; start now needs linger "yes".
-   → verify by `node tests/run.js`; the tests at remote.test.js:249 and 264 are
+     errors on a remote. `startNow` starts false when linger is not "yes", cannot be
+     toggled on, and its hint says why.
+   → verify by `node tests/run.js`; the tests at remote.test.js:249, 264 and 313 (the key set) are
    rewritten to the new lists, every other existing test passes unchanged
    Deps: 1
    Traps: a new verb must not reach a remote row by default: the list stays an
@@ -116,22 +128,33 @@ Line numbers are those of c38bebf.
    - `RemoteHost`: `templates`, `linger`, reads for both; `templates` asked after
      `help`. `property bool held`; `leave()` while held sets `leaveDue` and stops the
      reads; `unhold()` leaves if due and not on screen again.
-   - `MicrovmState`: `opHost`. `startRemote(remote, verb, target)`: checks that
-     `remote === root.remote`, phase ready, row still in its list, the verb still
-     offered, not mutating; builds **all** argvs of the chain; sets `opHost`, holds;
-     then the queue of today. The chain ends in `next` {kind: "stream"} for a start or
-     restart; its argv is the one built, not `runDetachArgv`.
-   - `run` (519) takes the upstream verdict of the target host. `advance` (708) and
+   - `MicrovmState`: `target` (what is on screen, from `picks`), `opTarget`, `opRemote`.
+     `change(target, verb, asked)`: `sameTarget` with the screen first, for local and
+     remote alike, then the local path of today or the remote one. Remote: live, row in
+     its list, `sameVm`, verb still offered, not mutating; builds **all** argvs of the
+     chain; sets `opTarget`, holds; then the queue of today. A start or restart ends in
+     `next` {kind: "stream", argv}; the argv is the one built, not `runDetachArgv`.
+   - `run` (519) takes the upstream verdict of the target. `advance` (708) and
      `beginStream` (678) take the ready argv.
-   - Every place that ends an operation goes through one `endOp()`: `finishAction`
-     (698), both `onExited` (1316, 1398), `abandon` (829) and `queueWatchdog`. It
-     clears `opHost` and releases the hold.
-   - `actionProcess` and `streamProcess` failures use `remoteStepFailure` when `opHost`
-     is set; `offerForce` and `notifyEvent` are skipped.
-   - `consoleAfter` (621) carries the host and uses `remoteConsoleTarget`.
-   - `showHost` (317): a pick of `opHost`'s host takes the object back. `setHostOn`
+   - Release: `settleOp()` runs after every exit, failed launch and give-up. It clears
+     `opTarget` and releases the hold only if neither process runs, `next` is null, the
+     queue is empty and no continuation is scheduled. Never from `abandon` itself while
+     a child still runs.
+   - Failed launch: tried on 2026-12-31, a `Process` that cannot start gives
+     `runningChanged` and no `exited`. For a remote change both processes note a launch
+     and, when `running` falls without `exited`, end the operation as "did not start".
+     This covers a single command, the last one and the stream, which `queueWatchdog`
+     does not.
+   - `X` on a remote change: also on the stream, after the same minute; TERM, then the
+     existing kill timer. A local stream keeps having no `X`.
+   - Failures use `remoteStepFailure` when the target is a host; `offerForce` and
+     `notifyEvent` are skipped.
+   - `consoleAfter` (621): for a host, a target built at the start for that host and VM
+     by the builder under `remoteConsoleTarget` (2140), since that one asks for a row
+     that already runs.
+   - `showHost` (317): a pick of the held host takes the object back. `setHostOn`
      (334) refuses to turn it off. `refreshNow` (444) does not replace a held object.
-   - `start`, `stop`, `restart`, `remove`, `submit` branch on the captured remote;
+   - `start`, `stop`, `restart`, `remove`, `submit` go through `change`;
      all other callers of `localOnly()` (351) keep it.
    - `streamHost`, set with `streamTitle`, stays after the end for `o`.
      `statusJson` gains `opRemote` (yes or no, never the name) and `held`.
@@ -139,17 +162,23 @@ Line numbers are those of c38bebf.
    Deps: 1, 2
    Traps: `Process` drops a new command while running; a late `Qt.callLater` belongs to
    an older operation (`opSeq`); `queue` empties before the last exit; the local path
-   must not read `opHost`.
+   must not read `opTarget`, except for the check that the screen is still the same.
 4. `MicrovmView.qml`, `CreateForm.qml`, `ShortcutSheet.qml` (D3, D5, D6).
    - `dispatch` (371): on a remote row, stop, restart and remove go through `ask` (564)
-     with the captured `RemoteHost`; start and startConsole directly.
+     with the captured target; start and startConsole directly.
+     The local delete question (575) carries its target too, and `onDeleteRequested`
+     (772-783) goes the same way instead of refusing.
+   - `keyAtCursor` (391): when a remote row does not offer the verb, show
+     `hiddenReason`, for `s`, `r`, `x`, Enter and Delete.
    - `openForm` (262): on a live remote with templates, `createForm.start` gets the
-     remote's rows, templates and features, bound to the captured object, not to the
-     screen (924-927). Submit passes the object. A deferred `formRequest`, a preset and
+     remote's rows, templates and features, bound to the captured target, not to the
+     screen (924-927), and the title "New VM on HOST" (94). Name suggestions (107, 175)
+     use the form's rows, not the local ones. Submit passes the target. A deferred `formRequest`, a preset and
      `i` stay local only.
-   - Key guard (663): only what is still refused. Progress and log titles (526, 1645,
-     1696) use `hostTail`. `X` and its button (687, 1679, 1697) show on any host while
-     a change can be given up. `pendingKey` (1469) only when `opHost` is on screen.
+   - Key guard (663): only what is still refused. The log's own title (1453), the footer
+     (1645), the progress line (1696) and `busyText` (state 498, both forms) use
+     `hostTail`. `X` and its button (687, 1679, 1697) show on any host while
+     a change can be given up. `pendingKey` (1469) only when `opTarget` is on screen.
    → verify by step 6, and `nix flake check` (colours, files-list)
    Deps: 3
    Traps: panel and menu share one state, so a host can change under an open question;
@@ -170,21 +199,32 @@ Line numbers are those of c38bebf.
    - `t1` here, on workshop and on attic. Switch host with a delete question open, with
      the form open, and between `stop` and `rm`: each log holds only its own commands;
      the stale question and form send nothing.
+   - Leave and pick the same host again, go back to this machine, and the reverse, each
+     with a question and with a form open: nothing is sent, here or there.
+   - A VM that starts, stops, or changes template while its delete question is open: asked
+     again. First list fails; a good list, then a malformed one: no change offered.
    - Both surfaces open: one switches host while the other asks.
    - Slow `run`, then close the panel; then switch host: it ends with exit 0, and no
      socket and no ssh process is left. Picked again meanwhile: no second login.
    - Kill the test connection during `stop`, `run` and between chain steps: "not
      known", one command in the log, the lock free again.
+   - Freeze the test server (SIGSTOP) during `run`, socket open: it ends by the keep-alive;
+     the time is written down. A hung `run` on a server that answers: only `X` ends it.
+   - `ssh` missing from PATH at a single command, a last step and a stream: "did not
+     start", lock and connection free.
    - `stop` that fails, `rm` that refuses: the chain ends, `rm` not sent after a failed
      `stop`.
-   - Linger no, and `busctl` missing: no `stop` and no `run` sent; delete still works.
+   - Linger no, and `busctl` missing: a refused start or restart sends
+     nothing; stop and delete still work. Each refused key's text is read back.
+   - A finished log opened again, and an error naming neither VM nor host: both named.
    - Local change during a remote one, and the reverse: refused, the text names the host.
-   - `X` on a hanging `stop`: ssh here ends, the text is right, the lock is free.
+   - `X` on a hanging `stop` and a hanging `run`: ssh here ends, the text is right, the lock is free.
    - The same local key run before and after the change: identical command logs.
    → verify by each result above
    Deps: 4
    Traps: signal only the test servers' own process ids, from their pid file and
-   `pgrep -P`, never by name; scripts under a minute; select rows by filter, not by
+   `pgrep -P`, never by name; scripts under a minute, with the
+   one-minute `X` timer shortened in the copy under test; select rows by filter, not by
    position.
 7. Live check on one real host the owner allowed (p620, razer or p510 in the note of
    2026-12-30; the one that is not this machine and is up), `AGENTS.md` "Verifying
@@ -197,7 +237,8 @@ Line numbers are those of c38bebf.
    → verify by the results above
    Deps: 6, and the diff review triaged
    Traps: never touch a VM not made here; the host's name goes in no commit, picture or
-   issue; if lingering is off there, O8 is what gets checked and the owner is asked.
+   issue; if lingering is off there, O1 and O2 are not proven: ask the owner to turn it
+   on or name another host, never turn it on.
 
 ## Not proven before the merge
 
@@ -224,3 +265,16 @@ None yet.
 ## Evidence
 
 ## Review triage
+
+- codex r1: 11 findings
+- codex r1 F1 [blocker] a confirmed delete can reach a replaced VM, or gain a stop => fixed (spec D2, step 3 `sameVm`; the moment between `stop` and `rm` is an accepted risk in the spec, the CLI has no instance id)
+- codex r1 F2 [blocker] an expired remote target can read as local => fixed (spec D3, targets are values)
+- codex r1 F3 [blocker] create-and-start fails its own list check => fixed (spec D1, step 1 `created`)
+- codex r1 F4 [blocker] no complete release rule for lock and connection => fixed (step 3 `settleOp`, failed launch, `X` on a remote stream)
+- codex r1 F5 the lock cannot cover what still runs there => fixed (spec D3 says what it covers)
+- codex r1 F6 "list is good" undefined => fixed (step 2 `live`)
+- codex r1 F7 missing negative flags do not prove forwarding off => fixed (spec D1, step 1 `laneFlags`)
+- codex r1 F8 keep-alive not exercised => fixed (step 6, frozen server and hung command)
+- codex r1 F9 Delete and refused keys say nothing => fixed (step 4)
+- codex r1 F10 console after start, and form defaults => fixed (steps 2 to 4)
+- codex r1 F11 log title, busy text, timers, a third old test => fixed (steps 1, 2, 4, 6)

@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 issue: 80
 intent: intent/2026-12-31-80-remote-disposable.md
 ---
@@ -19,13 +19,20 @@ step, values)` is the only way to build one, and it goes through `remoteArgv`:
 | Step | Remote command | Limit |
 | --- | --- | --- |
 | `create` | `nixarchy-vm create NAME --template T` | 90 s |
-| `run` | `nixarchy-vm run --detach NAME`, with every `--no-…-agent` flag that host's help names | none |
-| `stop` | `nixarchy-vm stop NAME` | 90 s |
+| `run` | `nixarchy-vm run --detach --no-ssh-agent --no-gpg-agent NAME` | none |
+| `stop` | `nixarchy-vm stop NAME` | 200 s |
 | `rm` | `nixarchy-vm rm NAME` | 90 s |
 
 - NAME passes the rules used here (`isVmName` to create, `isReportedName` for the
-  rest) and, except for `create`, is a disposable VM in that host's last list. T is
-  in the list of templates that host sent. No other value varies.
+  rest). For `create` it must not be in that host's last list; for a change to an
+  existing VM it must be. A `run` after a `create` is allowed by that create's exit 0
+  alone. T is in the list of templates that host sent. No other value varies.
+- The two `--no-…-agent` flags are sent only if the host's help names them. If it
+  names any `--X-agent` flag without its `--no-X-agent`, or a lane this plugin does
+  not know, nothing can be started there: a clone forwards by default, so a lane that
+  cannot be turned off could be on.
+- `stop` may wait for a lock and then up to 180 s, by that host's own setting; 200 s
+  covers it.
 - `run` has no limit because the first start builds. A dead connection ends it after
   about 10 s, through the keep-alive of the shared connection.
 - `stop --force`, `--share`, `--ssh-agent`, `--gpg-agent`, `set-template`,
@@ -50,21 +57,29 @@ on. On a remote host they are plain chains: `stop` then `run`, `stop` then `rm`.
   and `rm` refuse a VM that is running. So a host with an older `stop` that returns
   early ends in a refusal with nothing deleted, not in a wrong delete.
 - A step that fails ends the chain. A VM shown as stopped gets `rm` alone.
+- The question fixes the chain. If the VM's state, template or owner differs when the
+  answer comes, nothing is sent and it must be asked again, so "Delete" never turns
+  into "stop and delete" unasked.
 
 ### D3. Whose change it is (O4, O5, O6)
 
-`MicrovmState` gets one property, `opHost`: the `RemoteHost` object a change was
-started on, or null for this machine. It is set when the lock is taken and cleared
-when the lock is released.
+A **target** is a small value, not an object: the host's name and the number of the
+pick, or "this machine". A target of a host that was left is expired. It never reads as
+this machine, even when the connection object is gone. `MicrovmState.opTarget` is the
+target of the running change, and the `RemoteHost` object it needs is held with it.
 
 - The lock stays the single one of today. While a change runs on any host, the
-  others are refused with "Busy: …", which names the host.
-- Every step of a chain is built for `opHost`, never for the host on screen.
-- A question captures the `RemoteHost` object, not its name. On yes, the change runs
-  only if that object is still the one on screen, connected, and still lists the VM.
-  Otherwise nothing is sent and the panel says "WORKSHOP changed on screen; ask
-  again". The create form does the same on submit, and keeps what was typed.
-- `leave()` on the `opHost` object waits: switching host or closing the panel stops
+  others are refused with "Busy: …", which names the host. It covers what this panel
+  sent. After a lost connection or a give-up the lock is free, though the command may
+  still finish there; that host's own locks then keep two changes to one VM apart.
+- Every step of a chain is built for `opTarget`, never for the host on screen.
+- A question and the create form carry the target they were opened with, local ones
+  included. On yes or submit the change runs only if that target is still the one on
+  screen and, for a host, its list is good. Otherwise nothing is sent, here or there,
+  and the panel says that the machine on screen changed. The form keeps what was typed.
+- The change ends once: when the last command has exited or could not be started, and
+  no step is left. Only then are the lock and the connection released.
+- `leave()` on a held connection waits: switching host or closing the panel stops
   its polls but keeps the connection. When the change ends, the connection is closed
   if that object is no longer on screen.
 - Picking that host again while its change runs takes the same object back, so there
@@ -79,13 +94,14 @@ This widens one rule of #76: a connection may outlive the panel, for one change.
 `REMOTE_VERBS` gains `start`, `startConsole`, `stop`, `restart` and `remove`, for
 disposable rows only. Permanent rows keep console, logs and copy.
 
-- They are offered only while the host is connected and its list is good. After a
+- They are offered only while the host is connected and its last `list` read
+  succeeded, an empty one included. Before the first list, after a failed one or after a
   lost connection the rows stay, but only console, logs and copy remain.
 - `start`, `startConsole` and `restart` also need the linger answer "yes". A "no"
   gives the reason "VMs on WORKSHOP stop when you log out; run there: loginctl
   enable-linger". No answer gives "could not check whether WORKSHOP keeps VMs running
   after logout". Restart is included, or a VM would be stopped and not started again.
-- `hiddenReason` says these when the key is pressed. `c` works on a remote host; the
+- Pressing the key, Enter and Delete included, shows the reason. `c` works on a remote host; the
   other list keys keep "not on a remote host yet".
 
 ### D5. The questions and the texts (O3)
@@ -103,7 +119,7 @@ disposable rows only. Permanent rows keep console, logs and copy.
 - The progress line, the log title and every failure end in "on WORKSHOP". When the
   change is on this machine and another host is on screen, they say "on this
   machine", as now.
-- The spinner on a row is drawn only when `opHost` is the host on screen.
+- The spinner on a row is drawn only when `opTarget` is on screen.
 
 ### D6. The create form (O2, O9)
 
@@ -124,14 +140,15 @@ disposable rows only. Permanent rows keep console, logs and copy.
 - Any other exit: the host's last error line, cleaned and shortened as local ones are.
 - `X`, giving up, ends only the ssh command here. The text then says "gave up waiting;
   it may still finish on WORKSHOP". It appears after a minute, as here, and on any
-  host's view, since the lock holds everywhere.
+  host's view, since the lock holds everywhere. For a remote host it also covers a
+  start, whose build is not on this machine and may hang while the connection is fine.
 - No forced stop is offered for a remote VM.
 - No notification is sent for a remote change.
 
 ### D8. This machine (O10)
 
-With `opHost` null every command, text and chain is the one of today. The local
-list, bar icon and stats never read `opHost`.
+With this machine as the target every command, text and chain is the one of today. The local
+list, bar icon and stats never read `opTarget`.
 
 ## Alternatives rejected
 
@@ -157,6 +174,9 @@ list, bar icon and stats never read `opHost`.
   panel says that it does not know.
 - **A template that forwards agents by default** (`nixarchy-clone`). Held by the
   `--no-…-agent` flags of D1.
+- **A VM replaced by another of the same name** between `stop` and `rm`, or with the
+  same template and owner while a question is open. The CLI knows a VM by its name
+  only, and a delete on this machine has the same gap. It is a moment long; accepted.
 - **Lingering turned off between the check and the start.** A few seconds; accepted.
 - **Two people on one host.** The host's own locks decide; the loser sees a refusal.
 
@@ -167,13 +187,15 @@ list, bar icon and stats never read `opHost`.
 - O2: Node tests on the form with a host's templates; offscreen; live.
 - O3: Node tests on each text; offscreen, each question read back.
 - O4: offscreen, `t1` here and on two hosts: switch host with a question open, with a
-  form open, and between `stop` and `rm`. Each log holds only its own commands.
+  form open, and between `stop` and `rm`; leave and pick the same host again; go back
+  to this machine with a remote question open, and the reverse. Each log holds only its own commands.
 - O5: offscreen, close the panel and switch host during a slow `run`: it ends with
   exit 0, then no socket and no `ssh` process is left.
 - O6: offscreen, a local change during a remote one, and the reverse, are refused.
-- O7: offscreen, end the test connection during `stop` and during `run`: the text,
-  one command in the log, no second one.
-- O8: Node tests on yes, no and no answer; offscreen, no `run` and no `stop` sent.
+- O7: offscreen, end the test connection during `stop` and during `run`, and freeze the
+  test server with the socket open: the text, one command in the log, no second one.
+- O8: Node tests on yes, no and no answer; offscreen, a refused start or restart sends
+  nothing.
 - O9: Node tests on `actionsFor` for every verb; offscreen, every key pressed, only
   table commands in the log.
 - O10: the existing tests unchanged, and the local command log the same as before.
