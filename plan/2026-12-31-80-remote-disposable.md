@@ -226,8 +226,8 @@ Line numbers are those of c38bebf.
    `pgrep -P`, never by name; scripts under a minute, with the
    one-minute `X` timer shortened in the copy under test; select rows by filter, not by
    position.
-7. Live check on one real host the owner allowed (p620, razer or p510 in the note of
-   2026-12-30; the one that is not this machine and is up), `AGENTS.md` "Verifying
+7. Live check on one real host the owner allowed,
+   one that is not this machine and is up, `AGENTS.md` "Verifying
    live". Tell the agent bus first.
    - Read `list --json` there before. Create `nmv-t1` (template `shell`) from the
      panel, start it, open its console, restart, stop, delete. After each, compare with
@@ -268,6 +268,8 @@ remote host stay there; `nixarchy vm rm NAME` on that host removes them.
   processes fall away; `RemoteHost.endStep` is the one place a change ends. The local
   delete question needs no target: `localOnly()` already refuses it when a host is on
   screen.
+- Step 7 named the owner's hosts, against the intent; the names were taken out after
+  approval. Nothing else in the step changed.
 
 ## Evidence
 
