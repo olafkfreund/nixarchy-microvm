@@ -2053,8 +2053,16 @@ var REMOTE_READS = {
   list: listArgv(),
   units: unitsArgv(),
   apps: ["cat", ".config/nixarchy/apps.nix"],
-  pending: [".config/omarchy/plugins/nixarchy.pkg/bin/nixarchy-pkg", "pending"]
+  pending: [".config/omarchy/plugins/nixarchy.pkg/bin/nixarchy-pkg", "pending"],
+  templates: templatesArgv(),
+  // Needs no user name; loginctl show-user without one prints nothing.
+  linger: ["busctl", "get-property", "org.freedesktop.login1", "/org/freedesktop/login1/user/self", "org.freedesktop.login1.User", "Linger"]
 }
+
+// What may change something on another host: these four, for one disposable VM.
+// Seconds until ssh is ended here; none for run, whose first start builds. The
+// far stop waits up to 180 s by its own setting.
+var REMOTE_LIMITS = { create: 90, run: 0, stop: 200, rm: 90 }
 
 // ssh keeps the first value it is given, so these win over the user's file.
 // SessionType, ForkAfterAuthentication and LogLevel there would lose the answer
@@ -2103,6 +2111,9 @@ function remoteArgv(host, command, mode) {
   var shared = SSH_FIXED.concat(["BatchMode=yes", "RequestTTY=no", "ControlPath=" + m.socket])
   if (m.kind === "connect") return ["timeout", "30", "ssh"].concat(sshOptions(shared.concat(["ControlMaster=auto", "ControlPersist=15"])), tail)
   if (m.kind === "read") return ["timeout", "15", "ssh"].concat(sshOptions(shared.concat(["ControlMaster=no", "ProxyCommand=false"])), tail)
+  // The shared connection, like a read, so a change never logs in by itself.
+  if (m.kind === "step") return (m.limit ? ["timeout", String(m.limit)] : []).concat(["ssh"],
+    sshOptions(shared.concat(["ControlMaster=no", "ProxyCommand=false"])), tail)
   if (m.kind === "close") return ["timeout", "2", "ssh"].concat(sshOptions(shared), ["-O", "exit"], tail)
   return null
 }
@@ -2112,6 +2123,62 @@ function remoteCloseArgv(host, socket) { return remoteArgv(host, null, { kind: "
 
 function remoteReadArgv(host, socket, read) {
   return Object.prototype.hasOwnProperty.call(REMOTE_READS, read) ? remoteArgv(host, REMOTE_READS[read], { kind: "read", socket: socket }) : null
+}
+
+// The flags that keep both agents out of a VM started there, or null when the
+// help names a lane that cannot be turned off: a clone forwards by default.
+function laneFlags(help) {
+  var found = {}
+  String(help || "").replace(/--(no-)?([a-z0-9]+)-agent\b/g, function(all, no, lane) {
+    found[lane] = found[lane] || !!no
+    return all
+  })
+  var lanes = Object.keys(found)
+  for (var i = 0; i < lanes.length; i++)
+    if (!found[lanes[i]] || FORWARDING_LANES.indexOf(lanes[i]) === -1) return null
+  return FORWARDING_LANES.filter(function(lane) { return found[lane] }).map(function(lane) { return "--no-" + lane + "-agent" })
+}
+
+// v: { name, template, templates, vms, lanes, created }. vms is that host's last
+// list; created marks the run that only the exit 0 of its own create reaches.
+function remoteStepArgv(host, socket, step, v) {
+  var s = v || {}
+  if (!Object.prototype.hasOwnProperty.call(REMOTE_LIMITS, step) || typeof s.name !== "string" || !s.vms) return null
+  // Lists from a QObject property are not JS arrays: copied, never tested with isArray.
+  var listed = Array.prototype.slice.call(s.vms).some(function(vm) { return vm.name === s.name })
+  var command = null
+  if (step === "create") {
+    if (listed || !isVmName(s.name, "disposable") || !isTemplate(s.template, Array.prototype.slice.call(s.templates || []))) return null
+    command = ["nixarchy-vm", "create", s.name, "--template", String(s.template)]
+  } else {
+    if (!isReportedName(s.name) || !(listed || (step === "run" && s.created === true))) return null
+    if (step === "run") {
+      if (!s.lanes) return null
+      command = ["nixarchy-vm", "run", "--detach"].concat(Array.prototype.slice.call(s.lanes), [s.name])
+    } else command = ["nixarchy-vm", step, s.name]
+  }
+  return remoteArgv(host, command, { kind: "step", socket: socket, limit: REMOTE_LIMITS[step] })
+}
+
+// The steps of one change. No waiting between them: the far stop returns 0 only
+// when the VM is down, and run and rm refuse one that is not.
+function remoteChain(verb, subject) {
+  var s = subject || {}
+  if (verb === "start" || verb === "startConsole") return ["run"]
+  if (verb === "stop") return ["stop"]
+  if (verb === "restart") return ["stop", "run"]
+  if (verb === "remove") return s.runtime === "running" ? ["stop", "rm"] : ["rm"]
+  if (verb === "create") return startAfterCreate(s) ? ["create", "run"] : ["create"]
+  return null
+}
+
+// 255 is ssh's own exit and 124 the time limit: the command may have finished.
+function remoteStepFailure(info) {
+  var f = info || {}
+  var what = trim(f.verb) + " " + f.name + " on " + f.host
+  if (f.code === 255 || f.code === 124)
+    return "The connection was lost while " + what + "; whether it finished there is not known. u looks again"
+  return what + ": " + processFailure({ verb: "it", code: f.code, reason: f.reason, command: f.command, stdout: f.stdout, stderr: f.stderr })
 }
 
 function remoteTui(appId, name, host, argv) {
@@ -2158,6 +2225,9 @@ function remoteRead(read, code, out, err, last, host) {
   if (code === 255 || code === 124 || (read === "help" && code !== 0)) return kept(remoteProblem(code, err, host), true)
   if (read === "help") return good(String(out || ""))
   if (read === "apps") return good(code === 0 ? String(out || "") : "")
+  // Neither makes the list out of date.
+  if (read === "linger") return good(code !== 0 ? "unknown" : trim(out) === "b true" ? "yes" : trim(out) === "b false" ? "no" : "unknown")
+  if (read === "templates") return good(code === 0 && isJsonList(out) ? parseTemplates(out) : last)
   if (read === "pending") return good(code === 0 ? parsePending(out) : emptyPending())
   if (code !== 0) return kept(errorText(err) || "The host's answer failed (exit " + code + ")")
   if (!isJsonList(out) || isTooOldList(out)) return kept("The host's answer was not understood; does its login shell print something?")
