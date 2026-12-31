@@ -276,6 +276,14 @@ remote host stay there; `nixarchy vm rm NAME` on that host removes them.
 - 3: `node tests/run.js` → 295 passed, 0 failed
 - 3 red: a remote start on c38bebf → "Not on a remote host yet", nothing sent
 - 4: `nix flake check` → all checks passed
+- 5: `nix flake check` → all checks passed, docs read in full
+- 6: offscreen view, real ssh, two throwaway sshd on 127.0.0.1, stand-in nixarchy-vm: refused keys, each change and question, create → 20 of 20 after a fix to the stand-in's `rm`
+- 6: wrong host (other host, this machine, picked again, other surface, form, changed VM, between `stop` and `rm`) → nothing sent each time, 18 of 18
+- 6: closing, switching, picking again, turning off, `X` → 16 of 16; no socket and no ssh left
+- 6: connection cut in `stop` and `run`, failed `stop`, frozen server → 14 of 14; the frozen server ended after 13 s
+- 6: lingering off or unknown, agent lanes, bad list, both lock directions, no `ssh` → 24 of 24
+- 6 red: the same start on c38bebf → refused as "Not on a remote host yet"
+- O10: the same local start, stop, restart, delete and create on c38bebf and here → identical command logs and titles
 - 2: `node tests/run.js` → 294 passed, 0 failed
 
 ## Review triage

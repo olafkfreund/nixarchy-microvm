@@ -315,13 +315,40 @@ title names the VM and the host. A permanent VM's console is an SSH login from
 this machine through the host, so your private key stays here; the first time,
 `ssh` shows the VM's own key and asks you to confirm it.
 
-Nothing on another host can be changed yet, and the overview has no live
-figures there. A change you started on this machine carries on meanwhile, and
-the footer says *on this machine* beside it.
+The overview has no live figures there.
 
 One login serves the whole visit. It is closed when you leave the host or close
-the panel, and lapses by itself within 15 seconds if the shell stops. A failed
-login is never repeated by itself; `u` tries again.
+the panel, and lapses by itself within 15 seconds if the shell stops. A change
+that is still running keeps it open until it ends. A failed login is never
+repeated by itself; `u` tries again.
+
+#### Changing VMs there
+
+Disposable VMs can be created (`c`), started and stopped (`s`), restarted (`r`)
+and deleted (`x`) as on this machine. Permanent VMs can only be looked at.
+
+- Stop, restart and delete always ask, and the question names the VM and the
+  host. If you switch host, or the VM changes, before you answer, nothing is sent.
+- `c` offers that host's templates. The form has a name, a template and *Start it
+  now*, and nothing else.
+- No signing agent is ever forwarded to a VM started this way.
+- One change runs at a time, over all your machines together. You may close the
+  panel or look at another host meanwhile; the footer says where the change runs.
+- No notification is sent when it ends. `o` shows the log of the last start.
+
+**Lingering.** A disposable VM runs as a service of your user on that host.
+Without lingering, that host ends your services when your last login there ends,
+and the VM with them. So the panel starts nothing there until it is on. Run this
+once on that host:
+
+```bash
+loginctl enable-linger
+```
+
+**If the connection is lost during a change**, the panel says that the result is
+not known, and never sends the change again by itself. Press `u` and look at the
+list: the command may have finished on that host, or may still be running. The same
+goes for giving up with `X`, which ends the wait here, not the command there.
 
 The hosts you turned on are in `~/.config/nixarchy/microvm/hosts`, one per
 line. If you add anything else to that file, a comment for example, it is still
@@ -563,6 +590,18 @@ list to read them again, and open the form again.
 | The host's answer was not understood | A login script there prints something; keep it quiet for non-interactive shells |
 
 `u` tries again after each.
+
+**A remote VM cannot be started or changed.** The line at the bottom says why:
+
+| Message | What to do |
+| --- | --- |
+| VMs on HOST stop when you log out | Run `loginctl enable-linger` on that host |
+| could not check whether HOST keeps VMs running after logout | `busctl` failed there; try `busctl status` on that host |
+| HOST cannot keep your signing agents out of a VM | Update nixarchy on that host |
+| the list of HOST could not be read | Press `u`; if it stays, run `nixarchy vm list` on that host |
+| Nothing was sent: another machine is on screen now | Go back to that host with `h` and ask again |
+| … on HOST has changed; look again | The VM started, stopped or changed while the question was open |
+| The connection was lost while … | See [Changing VMs there](#changing-vms-there) |
 
 **Nothing happens on a key.** A command is missing (see Requirements), or the
 key does not apply to that row: the line above the footer says why.
