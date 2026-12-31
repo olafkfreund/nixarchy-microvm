@@ -106,3 +106,81 @@ test("a failure names the VM and the host, and a lost connection claims nothing"
   ok(/exit 3/.test(fail({ code: 3 })), fail({ code: 3 }))
   ok(/did not start/.test(fail({ reason: "did not start", command: "ssh" })))
 })
+
+const HELP = "nixarchy vm run --detach <name>\nnixarchy vm console <name>\nnixarchy vm set-template <name>\n--ssh-agent --gpg-agent --no-ssh-agent --no-gpg-agent"
+const at = (now) => Model.remoteState(HELP, { ok: true }, Object.assign({ host: "workshop", live: true, linger: "yes" }, now))
+const vm = (runtime, more) => Object.assign({ kind: "disposable", name: "t1", key: "disposable:t1", runtime, ownership: "disposable", template: "shell", owner: null }, more)
+const RUN = vm("running"), OFF = vm("stopped")
+const PERM = { kind: "permanent", name: "p1", key: "permanent:p1", runtime: "running", ownership: "managed", sshPort: "", sshKey: "" }
+const verbs = (row, state) => Model.actionsFor(row, state).map((a) => a.verb)
+
+test("a remote disposable row offers the five changes and nothing else new", () => {
+  const all = { shares: true, secrets: true, forwarding: ["ssh"], pkgScript: "/x", forceStop: true, stopAgents: true }
+  eq(verbs(RUN, Object.assign(at(), all)), ["console", "restart", "stop", "logs", "remove", "copy"])
+  eq(verbs(OFF, Object.assign(at(), all)), ["startConsole", "start", "logs", "remove", "copy"])
+  eq(verbs(PERM, Object.assign(at(), all)), ["logs", "copy"])
+  eq(verbs(RUN, at({ live: false })), ["console", "logs", "copy"])
+  ok(Model.actionsFor(OFF, at({ mutating: true })).filter((a) => ["start", "remove"].includes(a.verb)).every((a) => !a.enabled))
+})
+
+test("without lingering, or a sure answer about it, nothing is started and the key says why", () => {
+  for (const [linger, want] of [["no", /enable-linger/], ["unknown", /could not check/], [undefined, /could not check/]]) {
+    eq(verbs(OFF, at({ linger })), ["logs", "remove", "copy"])
+    eq(verbs(RUN, at({ linger })), ["console", "stop", "logs", "remove", "copy"])
+    for (const verb of ["start", "startConsole", "restart"]) {
+      ok(want.test(Model.hiddenReason(RUN, at({ linger }), verb)))
+      ok(/workshop/.test(Model.hiddenReason(RUN, at({ linger }), verb)))
+    }
+    eq(Model.hiddenReason(RUN, at({ linger }), "stop"), "")
+  }
+  const open = Model.remoteState(HELP.replace("--no-gpg-agent", ""), { ok: true }, { host: "workshop", live: true, linger: "yes" })
+  eq(verbs(OFF, open), ["logs", "remove", "copy"])
+  ok(/signing agents/.test(Model.hiddenReason(OFF, open, "start")))
+  eq(Model.startBlocked({ upstreamOk: true }), "", "this machine")
+})
+
+test("on a remote host the list offers create, and no other list action", () => {
+  const on = (state) => Object.entries(Model.listActions(Object.assign(state, { agent: "claude", pkgScript: "/x", serviceQueued: true, stopAgents: true }), { pending: 2 }, 3)).filter((e) => e[1]).map((e) => e[0])
+  eq(on(at()), ["create"])
+  eq(on(at({ live: false })), [])
+})
+
+test("a target of a host that was left is never this machine, nor its next pick", () => {
+  const here = { host: "", pick: 0 }, first = { host: "workshop", pick: 1 }
+  ok(Model.sameTarget(here, { host: "", pick: 0 }))
+  ok(Model.sameTarget(first, { host: "workshop", pick: 1 }))
+  for (const other of [here, { host: "workshop", pick: 2 }, { host: "attic", pick: 1 }, null, undefined]) ok(!Model.sameTarget(first, other))
+  ok(!Model.sameTarget(null, null))
+})
+
+test("a VM that changed since the question must be asked about again", () => {
+  ok(Model.sameVm(RUN, vm("running")))
+  for (const now of [OFF, vm("running", { template: "k3s" }), vm("running", { owner: "a" }), null, undefined]) ok(!Model.sameVm(RUN, now))
+})
+
+test("every question names the VM and the host", () => {
+  const text = (verb, row) => Model.remoteQuestion(verb, row, "workshop").message
+  eq(text("stop", RUN), "Stop t1 on workshop?")
+  eq(text("restart", RUN), "Restart t1 on workshop?")
+  eq(text("remove", RUN), "Stop and delete t1 on workshop, with all its state there?")
+  eq(text("remove", OFF), "Delete t1 on workshop, with all its state there?")
+  eq(Model.remoteQuestion("start", OFF, "workshop"), null)
+  eq(Model.remoteQuestion("stop", RUN, ""), null)
+  eq([Model.hostTail("workshop", "workshop"), Model.hostTail("workshop", ""), Model.hostTail("", "workshop"), Model.hostTail("", "")],
+    [" on workshop", " on workshop", " on this machine", ""])
+})
+
+test("the form for another host: name, template, start now", () => {
+  const form = Object.assign(Model.remoteForm(at()), { name: "t9" })
+  const check = (f, state, rows) => Model.validateForm(f, rows || [], TEMPLATES, "/home/u", "/s", state)
+  eq(Model.visibleFields(form, Object.assign(at(), { shares: true, presets: 3, agent: "claude" })).map((f) => f.key), ["name", "template", "startNow"])
+  eq(form.startNow, true)
+  ok(check(form, at()).ok)
+  ok(check(form, at(), [vm("stopped", { name: "t9", key: "disposable:t9" })]).errors.name)
+  ok(check(Object.assign({}, form, { shares: "~/x:/x" }), at()).errors.name)
+  ok(!check(Object.assign({}, form, { kind: "permanent" }), at()).ok)
+  ok(!check(Object.assign({}, form, { editing: true }), at()).ok)
+  eq(Model.remoteForm(at({ linger: "no" })).startNow, false)
+  ok(/enable-linger/.test(check(form, at({ linger: "no" })).errors.startNow))
+  ok(check(Object.assign({}, form, { startNow: false }), at({ linger: "no" })).ok)
+})

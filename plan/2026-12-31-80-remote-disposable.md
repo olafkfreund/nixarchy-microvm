@@ -266,6 +266,7 @@ None yet.
 
 - 1: `node tests/run.js` → 287 passed, 0 failed
 - 1 red: `node tests/run.js` with the Model.js of b618ecc → 276 passed, 11 failed
+- 2: `node tests/run.js` → 294 passed, 0 failed
 
 ## Review triage
 

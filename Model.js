@@ -1409,6 +1409,11 @@ function validateForm(form, rows, templates, hostHome, stateDir, features) {
       errors.shares = "this nixarchy cannot protect shares; update nixarchy"
   }
 
+  if (features && features.remote) {
+    if (kind === "permanent" || f.editing === true || trim(f.shares)) errors.name = "Only a new disposable VM without shares can be made on another host"
+    if (f.startNow !== false && startBlocked(features)) errors.startNow = startBlocked(features)
+  }
+
   var ok = true
   for (var k in errors) { ok = false; break }
   return { ok: ok, errors: errors, warnings: warnings }
@@ -1582,6 +1587,7 @@ function visibleFields(form, state) {
   var out = []
   for (var i = 0; i < FORM_FIELDS.length; i++) {
     var field = FORM_FIELDS[i]
+    if (state && state.remote && ["name", "template", "startNow"].indexOf(field.key) === -1) continue
     if (field.create && f.editing === true) continue
     if (field.presets && !(state && (state.presets > 0 || state.presetErrors > 0))) continue
     if (field.sharesField) {
@@ -2250,16 +2256,66 @@ function remoteSummary(rows, remote, upstreamError) {
 
 function remoteStaleText(problem) { return "May be out of date: " + problem }
 
-// The list keys that would change something. On a remote host they say why not.
+// The list keys that stay refused on a remote host, whatever the row.
 function changesSomething(key) {
-  return typeof key === "string" && key.length === 1 && "cipaSXsrmxYtfd".indexOf(key) !== -1
+  return typeof key === "string" && key.length === 1 && "ipaSmYtfd".indexOf(key) !== -1
 }
 
-// The features of a remote view: everything that changes something is off.
-function remoteState(help, pending) {
+// The features of a remote view. now: { host, live, linger, mutating }. live
+// means the last list read succeeded; without it nothing there may be changed.
+function remoteState(help, pending, now) {
+  var n = now || {}
   var error = help ? upstreamVerdict(help, "", false) : ""
-  return { remote: true, upstreamOk: !!help && !error, upstreamError: error, mutating: false, forwarding: [],
+  return { remote: true, upstreamOk: !!help && !error, upstreamError: error, mutating: n.mutating === true, forwarding: [],
+    host: n.host || "that host", live: n.live === true, linger: n.linger || "unknown", lanes: laneFlags(help),
     pendingUnsure: !(pending && pending.ok) || pending.writing === true }
+}
+
+// Why no VM can be started on that host, or "". Always "" on this machine.
+function startBlocked(state) {
+  var s = state || {}
+  if (!s.remote) return ""
+  if (!s.lanes) return s.host + " cannot keep your signing agents out of a VM; update nixarchy there"
+  if (s.linger === "no") return "VMs on " + s.host + " stop when you log out; run there: loginctl enable-linger"
+  if (s.linger !== "yes") return "could not check whether " + s.host + " keeps VMs running after logout"
+  return ""
+}
+
+// What a change is for: a host and the number of its pick, or this machine. A
+// value, so one for a host that was left never reads as this machine.
+function sameTarget(a, b) {
+  return !!a && !!b && a.host === b.host && a.pick === b.pick
+}
+
+// Whether the VM is still the one the question was about.
+function sameVm(asked, now) {
+  return !!asked && !!now && asked.key === now.key && asked.runtime === now.runtime &&
+    asked.template === now.template && JSON.stringify(asked.owner) === JSON.stringify(now.owner)
+}
+
+// Asked on another host only, apart from the delete: a machine nobody is
+// looking at may be in use.
+function remoteQuestion(verb, row, host) {
+  if (!row || !host || row.kind !== "disposable") return null
+  var at = row.name + " on " + host
+  if (verb === "stop") return { message: "Stop " + at + "?", label: "Stop" }
+  if (verb === "restart") return { message: "Restart " + at + "?", label: "Restart" }
+  if (verb === "remove")
+    return { message: (row.runtime === "running" ? "Stop and delete " : "Delete ") + at + ", with all its state there?", label: "Delete" }
+  return null
+}
+
+// Where something runs, for a text about it: always said for another host, and
+// for this machine only while another one is on screen.
+function hostTail(host, shown) {
+  return host ? " on " + host : shown ? " on this machine" : ""
+}
+
+// The create form for another host.
+function remoteForm(state) {
+  var f = emptyForm("disposable")
+  f.startNow = startBlocked(state) === ""
+  return f
 }
 
 // Why a host cannot be shown, from ssh's exit code and its own words.
@@ -2395,9 +2451,16 @@ function oldStyleName(row) {
 // {mutating, upstreamOk, pkgScript, pendingUnsure, forwarding}.
 // A verb that does not apply to the row is absent; one that only waits
 // for the lock is present and disabled. Console, logs and copy never lock.
-// Looking at another host changes nothing there: an allow-list, so an action
-// added above is not offered on a remote row until it is named here.
+// On another host an allow-list, so an action added above is not offered there
+// until it is named here. The changes are for disposable VMs only.
 var REMOTE_VERBS = ["console", "logs"]
+var REMOTE_CHANGES = ["start", "startConsole", "stop", "restart", "remove"]
+
+function remoteOffers(row, s, verb) {
+  if (REMOTE_VERBS.indexOf(verb) !== -1) return true
+  if (row.kind !== "disposable" || REMOTE_CHANGES.indexOf(verb) === -1 || !s.live) return false
+  return verb === "stop" || verb === "remove" || startBlocked(s) === ""
+}
 
 function actionsFor(row, state) {
   if (!row) return []
@@ -2436,7 +2499,7 @@ function actionsFor(row, state) {
     if (managed && s.pkgScript) out.push(action("edit", "m", Glyph.edit, "Edit its line  (m)", false, free))
     if (managed) out.push(action("remove", "x", Glyph.remove, "Remove its line from apps.nix  (x)", true, free))
   }
-  if (s.remote) out = out.filter(function(a) { return REMOTE_VERBS.indexOf(a.verb) !== -1 })
+  if (s.remote) out = out.filter(function(a) { return remoteOffers(row, s, a.verb) })
   else if (canDuplicate(row, s)) out.push(action("duplicate", "d", Glyph.duplicate, "New VM with the same settings  (d)", false, true))
   out.push(action("copy", "y", Glyph.copy, "Copy the name  (y)", false, true))
   return out
@@ -2537,7 +2600,7 @@ function listActions(state, c, presetCount) {
   var s = state && !state.remote ? state : {}
   var counts = c || {}
   return {
-    create: !!s.upstreamOk,
+    create: !!s.upstreamOk || !!(state && state.remote && state.upstreamOk && state.live),
     // p then a digit: only worth offering when there is a preset to pick.
     presetPick: !!s.upstreamOk && presetCount > 0,
     // schemaLoaded false means schema.json could not be read, so the reply
@@ -2552,7 +2615,11 @@ function listActions(state, c, presetCount) {
 function hiddenReason(row, state, verb) {
   var s = state || {}
   if (!s.upstreamOk) return s.upstreamError || "checking nixarchy…"
-  if (s.remote && verb !== "console" && verb !== "logs" && verb !== "copy") return "not on a remote host yet"
+  if (s.remote && verb !== "console" && verb !== "logs" && verb !== "copy") {
+    if (verb !== "create" && ((row && row.kind !== "disposable") || REMOTE_CHANGES.indexOf(verb) === -1)) return "not on a remote host yet"
+    if (!s.live) return "the list of " + s.host + " could not be read; u tries again"
+    return verb === "start" || verb === "startConsole" || verb === "restart" ? startBlocked(s) : ""
+  }
   if (!row) return ""
   if (s.remote && verb === "console" && row.runtime !== "running") return "start it on that host first"
   if (row.kind === "permanent" && row.ownership === "removed") return "removed, pending apply"
