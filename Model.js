@@ -2135,9 +2135,10 @@ function remoteReadArgv(host, socket, read) {
 // help names a lane that cannot be turned off: a clone forwards by default.
 function laneFlags(help) {
   var found = {}
-  String(help || "").replace(/--(no-)?([a-z0-9]+)-agent\b/g, function(all, no, lane) {
-    found[lane] = found[lane] || !!no
-    return all
+  // Whole options only: --no-ssh-agent-socket turns nothing off.
+  ;(String(help || "").match(/--[A-Za-z0-9_-]+/g) || []).forEach(function(option) {
+    var m = option.match(/^--(no-)?(.+)-agent$/)
+    if (m) found[m[2]] = found[m[2]] || !!m[1]
   })
   var lanes = Object.keys(found)
   for (var i = 0; i < lanes.length; i++)
@@ -2204,7 +2205,10 @@ function remoteStepFailure(info) {
   if (f.code === 255 || f.code === 124)
     return "The connection was lost while " + what + "; whether it finished there is not known. u looks again"
   if (f.reason) return what + ": " + f.command + " " + f.reason
-  return what + ": " + processFailure({ verb: "it", code: f.code, stderr: f.stderr })
+  // The first line of a build says nothing about why it failed.
+  var text = f.step !== "run" ? f.stderr : String(f.stderr || "").split("\n").filter(function(l) {
+    return /^(nixarchy-vm|nixarchy|error|Error):/.test(trim(stripAnsi(l))) }).join("\n")
+  return what + ": " + processFailure({ verb: "it", code: f.code, stderr: text })
 }
 
 function remoteTui(appId, name, host, argv) {
@@ -2257,7 +2261,10 @@ function remoteRead(read, code, out, err, last, host) {
   if (read === "apps") return good(code === 0 ? String(out || "") : "")
   // Neither makes the list out of date.
   if (read === "linger") return good(code !== 0 ? "unknown" : trim(out) === "b true" ? "yes" : trim(out) === "b false" ? "no" : "unknown")
-  if (read === "templates") return good(code === 0 && isJsonList(out) ? parseTemplates(out) : last)
+  if (read === "templates") {
+    var templates = code === 0 ? parseTemplates(out) : []
+    return good(templates.length ? templates : last)   // asked again until there is one
+  }
   if (read === "pending") return good(code === 0 ? parsePending(out) : emptyPending())
   if (code !== 0) return kept(errorText(err) || "The host's answer failed (exit " + code + ")")
   if (!isJsonList(out) || isTooOldList(out)) return kept("The host's answer was not understood; does its login shell print something?")

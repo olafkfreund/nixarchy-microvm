@@ -51,6 +51,8 @@ test("a start is refused when a lane cannot be turned off", () => {
   eq(Model.laneFlags("run --detach <name>\ncreate <name> [--owner agent-id]\nstop-agents"), [])
   eq(Model.laneFlags("[--ssh-agent] [--gpg-agent] [--no-ssh-agent]"), null)
   eq(Model.laneFlags("[--ssh-agent] [--no-ssh-agent] [--age-agent] [--no-age-agent]"), null)
+  eq(Model.laneFlags("[--smart-card-agent] [--no-smart-card-agent]"), null)
+  eq(Model.laneFlags("--ssh-agent --no-ssh-agent-socket"), null)
   eq(step("run", { lanes: null }), null)
   ok(step("stop", { lanes: null }), "stopping forwards nothing")
 })
@@ -95,7 +97,7 @@ test("templates: a failed read keeps the last ones", () => {
   const read = (code, out, last) => Model.remoteRead("templates", code, out, "", last, "workshop")
   eq(read(0, '[{"name":"shell","label":"Shell","note":""}]', null).value.map((t) => t.name), ["shell"])
   eq(read(1, "", TEMPLATES).value, TEMPLATES)
-  eq(read(0, "motd", null).value, null)
+  for (const out of ["motd", "[invalid", "[]"]) { eq(read(0, out, null).value, null, out); eq(read(0, out, TEMPLATES).value, TEMPLATES, out) }
 })
 
 test("a failure names the VM and the host, and a lost connection claims nothing", () => {
@@ -104,6 +106,8 @@ test("a failure names the VM and the host, and a lost connection claims nothing"
   const said = fail({ code: 1, stderr: "volume is busy" })
   ok(/t1/.test(said) && /workshop/.test(said) && /volume is busy/.test(said), said)
   ok(/exit 3/.test(fail({ code: 3 })), fail({ code: 3 }))
+  ok(/no space left/.test(fail({ code: 1, step: "run", stderr: "building x\nerror: no space left" })))
+  ok(!/building x/.test(fail({ code: 1, step: "run", stderr: "building x" })))
   eq(fail({ reason: "did not start", command: "ssh" }), "deleting t1 on workshop: ssh did not start")
 })
 

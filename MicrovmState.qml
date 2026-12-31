@@ -331,17 +331,21 @@ Singleton {
       if (!root.active || !row) return "not in ~/.ssh/config"
       if (!row.on) return "space turns it on first"
       if (row.gone) return "not in ~/.ssh/config; space turns it off"
+      root.picks += 1
       if (root.opRemote && root.opRemote.host === name) {
         // A change still runs there: the same connection, not a second login.
+        // A new pick all the same, so a question from before it was left is void.
         var held = root.opRemote
         var before = root.remote
+        if (before === held) return ""
+        held.pick = root.picks
         held.leaveDue = false
+        root.remoteReadsBefore -= held.reads   // counted when it was left
         root.remote = held
-        if (before && before !== held) { root.remoteReadsBefore += before.reads; before.leave() }
+        if (before) { root.remoteReadsBefore += before.reads; before.leave() }
         held.poll()
         return ""
       }
-      root.picks += 1
       socket = Model.remoteSocket(Quickshell.env("XDG_RUNTIME_DIR") || "", root.instanceId, root.picks)
       if (!socket) return "remote hosts need XDG_RUNTIME_DIR, a private folder for the connection"
     }
@@ -447,7 +451,7 @@ Singleton {
     if (!result.ok)
       root.lastError = result.givenUp ? Model.gaveUpText(word, change.name, visit.host)
         : Model.remoteStepFailure({ verb: word, name: change.name, host: visit.host, code: result.code, reason: result.reason,
-          command: "ssh", stderr: result.step === "run" ? "" : result.stderr }) + (logs ? " — o shows the log" : "")
+          command: "ssh", step: result.step, stderr: result.stderr }) + (logs ? " — o shows the log" : "")
     else if (change.verb === "startConsole")
       root.launchConsole(Model.remoteConsole({ kind: "disposable", name: change.name }, visit.host, root.sshKeys, root.home))
     if (root.active || root.background) root.refresh()
@@ -1155,6 +1159,7 @@ Singleton {
       sortByName: root.sortByName,
       remoteShown: root.remote !== null,
       opRemote: root.opRemote !== null,
+      held: root.opRemote !== null && root.opRemote !== root.remote,
       remotePhase: root.remote ? root.remote.phase : "",
       remoteReads: root.remoteReadsBefore + (root.remote ? root.remote.reads : 0),
       hostsOn: root.hostsOn.length,

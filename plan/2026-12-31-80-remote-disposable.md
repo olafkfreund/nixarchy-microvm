@@ -274,15 +274,17 @@ remote host stay there; `nixarchy vm rm NAME` on that host removes them.
 - 1: `node tests/run.js` → 287 passed, 0 failed
 - 1 red: `node tests/run.js` with the Model.js of b618ecc → 276 passed, 11 failed
 - 3: `node tests/run.js` → 295 passed, 0 failed
-- 3 red: a remote start on c38bebf → "Not on a remote host yet", nothing sent
+- 3 red: as 6 red
 - 4: `nix flake check` → all checks passed
 - 5: `nix flake check` → all checks passed, docs read in full
-- 6: offscreen view, real ssh, two throwaway sshd on 127.0.0.1, stand-in nixarchy-vm: refused keys, each change and question, create → 20 of 20 after a fix to the stand-in's `rm`
-- 6: wrong host (other host, this machine, picked again, other surface, form, changed VM, between `stop` and `rm`) → nothing sent each time, 18 of 18
+- 6: offscreen view, real ssh, two throwaway sshd on 127.0.0.1, stand-in nixarchy-vm: refused keys, each change and question, create → all passed, delete after a fix to the stand-in's `rm`
+- 6: wrong host (other host, this machine, picked again, other surface, form, changed VM, between `stop` and `rm`) → nothing sent each time, all passed
 - 6: closing, switching, picking again, turning off, `X` → 16 of 16; no socket and no ssh left
 - 6: connection cut in `stop` and `run`, failed `stop`, frozen server → 14 of 14; the frozen server ended after 13 s
-- 6: lingering off or unknown, agent lanes, bad list, both lock directions, no `ssh` → 24 of 24
-- 6 red: the same start on c38bebf → refused as "Not on a remote host yet"
+- 6: lingering off or unknown, agent lanes, bad list, both lock directions → 20 of 20
+- 6: switching or closing between `stop` and the next step, `ssh` missing → 6 of 6
+- 6 red: `s`, `r`, `c`, `x` on a remote row with the code of c38bebf → "Not on a remote host yet", nothing sent
+- 6 again after the diff review: the same groups on the fixed code → 16, 14, 20 and 6 passed (one expected text updated to the new wording), plus 9 of 9 for the fixes
 - O10: the same local start, stop, restart, delete and create on c38bebf and here → identical command logs and titles
 - 2: `node tests/run.js` → 294 passed, 0 failed
 
@@ -300,3 +302,15 @@ remote host stay there; `nixarchy vm rm NAME` on that host removes them.
 - codex r1 F9 Delete and refused keys say nothing => fixed (step 4)
 - codex r1 F10 console after start, and form defaults => fixed (steps 2 to 4)
 - codex r1 F11 log title, busy text, timers, a third old test => fixed (steps 1, 2, 4, 6)
+- codex-diff r1: 11 findings
+- codex-diff r1 F1 [blocker] an old question is valid again after its host is left and picked again => fixed (the commit "fix: findings of the Codex diff review (#80)")
+- codex-diff r1 F2 [blocker] the lane check misses multi-word lanes and accepts longer options => fixed (the commit "fix: findings of the Codex diff review (#80)")
+- codex-diff r1 F3 a closed remote form leaks into the next local one => fixed (the commit "fix: findings of the Codex diff review (#80)")
+- codex-diff r1 F4 a deferred local create can open on a remote host => fixed (the commit "fix: findings of the Codex diff review (#80)")
+- codex-diff r1 F5 reads go on for a host that was left => fixed (the commit "fix: findings of the Codex diff review (#80)")
+- codex-diff r1 F6 `X` does nothing in the log of a remote start => fixed (the commit "fix: findings of the Codex diff review (#80)")
+- codex-diff r1 F7 a malformed template list is kept for the visit => fixed (the commit "fix: findings of the Codex diff review (#80)")
+- codex-diff r1 F8 a failed start hides the host's error => fixed (the commit "fix: findings of the Codex diff review (#80)")
+- codex-diff r1 F9 the hosts pane still says nothing can be changed => fixed (the commit "fix: findings of the Codex diff review (#80)")
+- codex-diff r1 F10 reads counted twice after picking a held host again => fixed (the commit "fix: findings of the Codex diff review (#80)")
+- codex-diff r1 F11 `held` missing from the status => fixed (the commit "fix: findings of the Codex diff review (#80)")

@@ -52,7 +52,7 @@ Scope {
 
   // On the open surface's own refresh. Nothing before the login is through.
   function poll() {
-    if (root.phase !== "ready" || root.leaving) return
+    if (root.phase !== "ready" || root.leaving || root.leaveDue) return
     root.ask(listRead)
     root.ask(unitsRead)
     root.ask(lingerRead)
@@ -63,7 +63,7 @@ Scope {
   }
 
   function ask(proc) {
-    if (proc.running) return
+    if (proc.running || root.leaveDue) return   // left: only the change goes on
     var argv = Model.remoteReadArgv(root.host, root.socket, proc.read)
     if (!argv) return
     root.reads += 1

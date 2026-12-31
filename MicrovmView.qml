@@ -212,6 +212,7 @@ FocusScope {
     MicrovmState.lastError = ""
     helpOpen = false
     swallowEnter = false   // a release lost while the surface was shut
+    formThere = null
     closeConfirm()
     Qt.callLater(root.focusForMode)
   }
@@ -255,6 +256,7 @@ FocusScope {
   function openRequestedForm() {
     var r = root.formRequest
     if (!r || !MicrovmState.upstreamReady) return
+    if (root.remoteHost) { root.formRequest = null; return }   // it was asked for this machine
     openForm(r.kind, r.field, r.preset)
   }
 
@@ -770,6 +772,11 @@ FocusScope {
     Keys.onPressed: function(event) {
       if (!root.confirmOpen) {
         if (root.mode === "forwarding") root.handleForwardingKey(event)
+        // A build on another host may hang there; one here has no way out by key.
+        else if (root.mode === "log" && event.text === "X" && MicrovmState.opHost !== "" && MicrovmState.canGiveUp) {
+          MicrovmState.abandon()
+          event.accepted = true
+        }
         return
       }
       // ConfirmDialog.handleKey knows Escape, Left/Right/Tab/Backtab and
@@ -1460,7 +1467,7 @@ FocusScope {
             text: problem !== "" ? problem
               : MicrovmState.sshNames === null ? "Reading ~/.ssh/config…"
               : MicrovmState.sshNames.length === 0 ? "No hosts in ~/.ssh/config. Add one there and it can be turned on here."
-              : "Names from ~/.ssh/config. Only a host that is on, and shown, is contacted. Nothing there can be changed yet."
+              : "Names from ~/.ssh/config. Only a host that is on, and shown, is contacted. Its disposable VMs can be changed, permanent ones only looked at."
                 + (MicrovmState.sshSkipped > 0 ? " Files not read (over 64 KiB, or more than 32): " + MicrovmState.sshSkipped + "." : "")
             textFormat: Text.PlainText
             color: problem !== "" ? Commons.Color.urgent : root.dim
