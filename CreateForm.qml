@@ -64,6 +64,8 @@ FocusScope {
   property string agentError: ""
   // The agent owner id MicrovmView uses, so pickPreset frees the same one.
   property string surface: ""
+  // The other host this form makes a VM on; "" for this machine.
+  property string host: ""
   // Snapshots taken in start(): a read landing mid-form changes nothing.
   property var presets: []
   property var presetErrors: []
@@ -91,7 +93,7 @@ FocusScope {
   property double filledAt: 0
   // The VM a duplicate was started from, for the heading.
   property string likeName: ""
-  readonly property string title: form.editing ? "Edit " + form.name : "New VM" + (likeName ? ", like " + likeName : "")
+  readonly property string title: form.editing ? "Edit " + form.name : "New VM" + (host ? " on " + host : "") + (likeName ? ", like " + likeName : "")
 
   // The fixed parts, and then whatever the fields need. formColumn is no longer
   // read for a natural height: it is anchors.fill, so reading it would be
@@ -102,9 +104,9 @@ FocusScope {
 
   // Called every time the form opens: a clean form, cursor on the first field.
   function start(kind, field) {
-    var f = Model.emptyForm(kind)
+    var f = root.host !== "" ? Model.remoteForm(root.features) : Model.emptyForm(kind)
     // A new disposable create only: not i (describe), not a permanent VM.
-    var suggestion = kind === "disposable" && field !== "describe" ? Model.suggestName(f.template, MicrovmState.allRows) : ""
+    var suggestion = kind === "disposable" && field !== "describe" ? Model.suggestName(f.template, root.rows) : ""
     f.name = suggestion || f.name
     root.setForm(f)
     root.likeName = ""
@@ -166,13 +168,14 @@ FocusScope {
   }
 
   function setValue(key, value) {
+    if (key === "startNow" && value === true && Model.startBlocked(root.features)) return   // its hint says why
     var next = Object.assign({}, root.form)
     next[key] = value
     if (key === "kind" && value === "permanent") root.suggested = ""
     // Follow only a complete, known template: a cleared or half-typed one keeps
     // the current name and its ownership, and redraws nothing.
     if (key === "template" && root.suggested !== "" && Model.isTemplate(value, root.templates, next.kind)) {
-      var followed = Model.followSuggestion(next, root.suggested, MicrovmState.allRows)
+      var followed = Model.followSuggestion(next, root.suggested, root.rows)
       if (followed !== "" && followed !== next.name) {
         next.name = followed
         root.suggested = followed
@@ -612,7 +615,7 @@ FocusScope {
                 width: parent.width
                 text: fieldItem.error !== "" ? fieldItem.error
                   : (fieldItem.isCurrent && fieldItem.warning !== "" ? fieldItem.warning
-                  : (fieldItem.isCurrent && !fieldItem.takesText && fieldItem.modelData.hint ? fieldItem.modelData.hint : ""))
+                  : (fieldItem.isCurrent && !fieldItem.takesText ? (fieldItem.modelData.key === "startNow" && Model.startBlocked(root.features)) || fieldItem.modelData.hint || "" : ""))
                 textFormat: Text.PlainText
                 color: fieldItem.error !== "" ? Commons.Color.urgent : root.dim
                 font.family: root.fontFamily
