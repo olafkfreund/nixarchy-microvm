@@ -104,7 +104,7 @@ test("a failure names the VM and the host, and a lost connection claims nothing"
   const said = fail({ code: 1, stderr: "volume is busy" })
   ok(/t1/.test(said) && /workshop/.test(said) && /volume is busy/.test(said), said)
   ok(/exit 3/.test(fail({ code: 3 })), fail({ code: 3 }))
-  ok(/did not start/.test(fail({ reason: "did not start", command: "ssh" })))
+  eq(fail({ reason: "did not start", command: "ssh" }), "deleting t1 on workshop: ssh did not start")
 })
 
 const HELP = "nixarchy vm run --detach <name>\nnixarchy vm console <name>\nnixarchy vm set-template <name>\n--ssh-agent --gpg-agent --no-ssh-agent --no-gpg-agent"
@@ -183,4 +183,19 @@ test("the form for another host: name, template, start now", () => {
   eq(Model.remoteForm(at({ linger: "no" })).startNow, false)
   ok(/enable-linger/.test(check(form, at({ linger: "no" })).errors.startNow))
   ok(check(Object.assign({}, form, { startNow: false }), at({ linger: "no" })).ok)
+})
+
+test("a change is built whole before its first command, or not at all", () => {
+  const data = { templates: TEMPLATES, vms: [{ name: "t1" }], lanes: NO_LANES }
+  const steps = (verb, subject, d) => (Model.remoteSteps("workshop", SOCKET, verb, subject, Object.assign({}, data, d)) || []).map((s) => s.step)
+  eq(steps("remove", RUN), ["stop", "rm"])
+  eq(steps("restart", RUN), ["stop", "run"])
+  eq(steps("restart", RUN, { lanes: null }), [], "no stop when the start would be refused")
+  eq(steps("create", Object.assign(Model.remoteForm(at()), { name: "t9" })), ["create", "run"])
+  eq(steps("create", Object.assign(Model.remoteForm(at()), { name: "t1" })), [])
+  eq(steps("remove", RUN, { vms: [] }), [])
+  eq(steps("edit", RUN), [])
+  ok(/deleting t1.*still finish on workshop/.test(Model.gaveUpText("deleting", "t1", "workshop")))
+  eq(Model.remoteConsole({ kind: "disposable", name: "t1" }, "workshop", [], "/home/u"),
+    Model.remoteConsoleTarget(RUN, at(), "workshop", [], "/home/u"))
 })

@@ -247,14 +247,21 @@ Singleton {
   // Goes up when an operation starts or is given up on, so a callback left over
   // from an older one knows it is not wanted.
   property int opSeq: 0
-  readonly property bool mutating: actionProcess.running || streamProcess.running || queue.length > 0 || next !== null
+  // The host a change runs on, which may no longer be on screen; null here.
+  // Its commands run in that object; only the lock and the texts are shared.
+  property var opRemote: null
+  property bool opLogs: false
+  property string streamHost: ""
+  readonly property string opHost: opRemote ? opRemote.host : ""
+  readonly property bool canGiveUp: opRemote ? opRemote.escapable : escapable && !streaming
+  readonly property bool mutating: opRemote !== null || actionProcess.running || streamProcess.running || queue.length > 0 || next !== null
 
   // --------------------------------------------------------------- stream
 
   property var log: []
   property string streamTitle: ""
   property int streamExit: -1
-  readonly property bool streaming: streamProcess.running
+  readonly property bool streaming: streamProcess.running || (opRemote !== null && opLogs)
 
   // ---------------------------------------------------------------- agent
 
@@ -267,12 +274,15 @@ Singleton {
 
   // -------------------------------------------------------------- hosts
   //
-  // One host at a time, read-only, and only while a surface is open. "" is this
-  // machine. Everything above and below keeps its local meaning: the lock, the
-  // bar icon and notifications never see a remote VM. The views read these.
+  // One host at a time, and only while a surface is open, or until a change
+  // running there ends. "" is this machine. Everything above and below keeps its
+  // local meaning: the bar icon and notifications never see a remote VM. The
+  // lock is shared by all machines. The views read these.
 
   property var remote: null
   readonly property string remoteHost: remote ? remote.host : ""
+  // What is on screen, as a value a question or a form can keep.
+  readonly property var target: ({ host: remoteHost, pick: remote ? remote.pick : 0 })
   readonly property var viewAllRows: remote ? remote.allRows : allRows
   readonly property var viewRows: remote ? Model.shownRows(remote.allRows, root.showStopped) : rows
   readonly property var viewCounts: remote ? Model.counts(remote.allRows) : counts
@@ -321,12 +331,22 @@ Singleton {
       if (!root.active || !row) return "not in ~/.ssh/config"
       if (!row.on) return "space turns it on first"
       if (row.gone) return "not in ~/.ssh/config; space turns it off"
+      if (root.opRemote && root.opRemote.host === name) {
+        // A change still runs there: the same connection, not a second login.
+        var held = root.opRemote
+        var before = root.remote
+        held.leaveDue = false
+        root.remote = held
+        if (before && before !== held) { root.remoteReadsBefore += before.reads; before.leave() }
+        held.poll()
+        return ""
+      }
       root.picks += 1
       socket = Model.remoteSocket(Quickshell.env("XDG_RUNTIME_DIR") || "", root.instanceId, root.picks)
       if (!socket) return "remote hosts need XDG_RUNTIME_DIR, a private folder for the connection"
     }
     var old = root.remote
-    root.remote = name === "" ? null : remoteComponent.createObject(root, { host: name, socket: socket })
+    root.remote = name === "" ? null : remoteComponent.createObject(root, { host: name, socket: socket, pick: root.picks })
     if (old) { root.remoteReadsBefore += old.reads; old.leave() }
     return ""
   }
@@ -335,6 +355,7 @@ Singleton {
     if (!Model.isHostName(name)) return
     if (root.hostsNext !== null) { root.hostsProblem = "still saving the last change"; return }
     if (root.hostsBlocked) { root.hostsProblem = root.hostsBlocked; return }
+    if (!on && root.opHost === name) { root.hostsProblem = "a change is running there; wait for it to finish"; return }
     var next = root.hostsOn.filter(function(n) { return n !== name })
     if (on) next.push(name)
     root.hostsProblem = ""
@@ -354,7 +375,83 @@ Singleton {
     return false
   }
 
-  Component { id: remoteComponent; RemoteHost { byName: root.sortByName } }
+  Component {
+    id: remoteComponent
+    RemoteHost {
+      id: visit
+      byName: root.sortByName
+      mutating: root.mutating
+      onSaid: function(line) { if (root.opRemote === visit && root.opLogs) root.appendLog(line) }
+      onEnded: function(change, result) { root.remoteEnded(visit, change, result) }
+    }
+  }
+
+  // A change on the host a question or a form was opened for. subject: the row
+  // as it was then, or the form. Nothing is sent, here or there, when another
+  // machine is on screen by now or the VM is not as it was.
+  function changeRemote(target, verb, subject) {
+    var r = root.remote
+    if (!r || !subject || !Model.sameTarget(target, root.target)) {
+      root.lastError = "Nothing was sent: another machine is on screen now"
+      return false
+    }
+    if (root.mutating) { root.lastError = root.busyText(); return false }
+    if (verb === "create") {
+      if (!r.live) { root.lastError = Model.hiddenReason(null, r.features, "create"); return false }
+      var wrong = Model.validateForm(subject, r.allRows, r.templates, root.home, "", r.features).errors
+      if (Object.keys(wrong).length) { root.lastError = wrong[Object.keys(wrong)[0]]; return false }
+    } else {
+      var row = Model.rowByKey(r.allRows, subject.key)
+      if (!Model.sameVm(subject, row)) { root.lastError = subject.name + " on " + r.host + " has changed; look again"; return false }
+      if (!Model.actionFor(row, r.features, verb)) { root.lastError = Model.hiddenReason(row, r.features, verb); return false }
+    }
+    var steps = Model.remoteSteps(r.host, r.socket, verb, subject, { templates: r.templates, vms: r.vms, lanes: r.features.lanes })
+    if (!steps) { root.lastError = "Nothing was sent: the name or the template cannot be used"; return false }
+    var name = Model.trim(subject.name)
+    root.lastError = ""
+    root.heldOffer = null
+    root.consoleAfter = null
+    root.pendingVerb = Model.REMOTE_WORDS[verb]
+    root.pendingKey = "disposable:" + name
+    root.opLogs = steps[steps.length - 1].step === "run"
+    if (root.opLogs) {
+      root.streamTitle = root.pendingVerb + " " + name
+      root.streamHost = r.host
+      root.streamVm = ""
+      root.streamExit = -1
+      root.log = []
+      root.pendingLines = []
+    }
+    root.opRemote = r
+    if (r.begin({ verb: verb, name: name, steps: steps })) return true
+    root.opRemote = null
+    root.pendingVerb = ""
+    root.pendingKey = ""
+    return false
+  }
+
+  function remoteEnded(visit, change, result) {
+    if (root.opRemote !== visit) return
+    var word = Model.REMOTE_WORDS[change.verb]
+    var logs = root.opLogs
+    root.opRemote = null
+    root.opLogs = false
+    root.pendingVerb = ""
+    root.pendingKey = ""
+    root.clearBusyNotice()
+    if (logs) {
+      root.streamExit = result.ok ? 0 : (result.code || 1)
+      root.appendLog("── exit " + root.streamExit + " · " + (result.ok ? "done" : "failed"))
+      root.flushLog()
+    }
+    if (!result.ok)
+      root.lastError = result.givenUp ? Model.gaveUpText(word, change.name, visit.host)
+        : Model.remoteStepFailure({ verb: word, name: change.name, host: visit.host, code: result.code, reason: result.reason,
+          command: "ssh", stderr: result.step === "run" ? "" : result.stderr }) + (logs ? " — o shows the log" : "")
+    else if (change.verb === "startConsole")
+      root.launchConsole(Model.remoteConsole({ kind: "disposable", name: change.name }, visit.host, root.sshKeys, root.home))
+    if (root.active || root.background) root.refresh()
+  }
 
   FileView {
     id: hostsFile
@@ -496,8 +593,8 @@ Singleton {
   }
 
   function busyText() {
-    if (streamProcess.running) return "Busy: " + root.streamTitle + " — press o to watch"
-    return "Busy: " + root.pendingVerb + (root.pendingKey ? " " + Model.pendingName(root.pendingKey) : "") + " — wait for it to finish"
+    if (root.streaming) return "Busy: " + root.streamTitle + Model.hostTail(root.streamHost, root.remoteHost) + " — press o to watch"
+    return "Busy: " + root.pendingVerb + (root.pendingKey ? " " + Model.pendingName(root.pendingKey) : "") + Model.hostTail(root.opHost, root.remoteHost) + " — wait for it to finish"
   }
 
   function launch(proc, argv) {
@@ -633,6 +730,7 @@ Singleton {
     if (!run([Model.stopVmArgv(row.name)], "restarting", row.key,
         { kind: "wait", then: "stream", name: row.name, since: Date.now(), resent: false })) return false
     root.streamTitle = "restart " + row.name
+    root.streamHost = ""
     root.streamVm = row.name
     root.log = ["$ nixarchy-vm stop " + row.name]
     root.pendingLines = []
@@ -668,6 +766,7 @@ Singleton {
     if (!run(argvs, "creating", key, { kind: "stream", name: name })) return false
     root.submitOwner = owner || ""
     root.streamTitle = "create " + name
+    root.streamHost = ""
     root.streamVm = name
     root.streamExit = -1
     root.log = ["$ create " + name]
@@ -679,6 +778,7 @@ Singleton {
     root.consoleAfter = null
     root.lastError = ""
     root.streamTitle = title
+    root.streamHost = ""
     root.streamVm = name || ""
     root.streamExit = -1
     root.log = keepLog ? Model.capLog(root.log, ["$ " + title]) : ["$ " + title]
@@ -827,6 +927,7 @@ Singleton {
   }
 
   function abandon() {
+    if (root.opRemote) { root.opRemote.giveUp(); return }
     if (!actionProcess.running && root.next === null && root.queue.length === 0) return
     root.opSeq += 1
     root.heldOffer = null
@@ -1053,6 +1154,7 @@ Singleton {
       showStopped: root.showStopped,
       sortByName: root.sortByName,
       remoteShown: root.remote !== null,
+      opRemote: root.opRemote !== null,
       remotePhase: root.remote ? root.remote.phase : "",
       remoteReads: root.remoteReadsBefore + (root.remote ? root.remote.reads : 0),
       hostsOn: root.hostsOn.length,

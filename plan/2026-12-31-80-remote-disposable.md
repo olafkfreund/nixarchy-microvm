@@ -260,12 +260,22 @@ remote host stay there; `nixarchy vm rm NAME` on that host removes them.
 
 ## Deviations
 
-None yet.
+- Step 3: a remote change does not go through the local `queue`, `next`,
+  `actionProcess` and `streamProcess`. `RemoteHost.qml` runs its ready commands one
+  after the other, and `MicrovmState` counts it in the shared lock (`opRemote`).
+  Smaller, and the local path is not touched (O10). So `settleOp`, the changes to
+  `run`, `advance` and `beginStream`, and the failed-launch rule for the local
+  processes fall away; `RemoteHost.endStep` is the one place a change ends. The local
+  delete question needs no target: `localOnly()` already refuses it when a host is on
+  screen.
 
 ## Evidence
 
 - 1: `node tests/run.js` → 287 passed, 0 failed
 - 1 red: `node tests/run.js` with the Model.js of b618ecc → 276 passed, 11 failed
+- 3: `node tests/run.js` → 295 passed, 0 failed
+- 3 red: a remote start on c38bebf → "Not on a remote host yet", nothing sent
+- 4: `nix flake check` → all checks passed
 - 2: `node tests/run.js` → 294 passed, 0 failed
 
 ## Review triage

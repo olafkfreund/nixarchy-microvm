@@ -92,7 +92,7 @@ var SHORTCUTS = [
   { group: "Panel", keys: "v", text: "Switch between the list and the overview" },
   { group: "Panel", keys: "z", text: "Show running VMs only, or all (until the shell restarts)" },
   { group: "Panel", keys: "n", text: "Sort by name, or running first (until the shell restarts)" },
-  { group: "Panel", keys: "h", text: "Hosts: show another machine's VMs (read-only), or this one's" },
+  { group: "Panel", keys: "h", text: "Hosts: show another machine's VMs, or this one's" },
   { group: "Panel", keys: "tab", text: "Switch to the next bar panel" },
   { group: "Panel", keys: "shift+tab", text: "Switch to the previous bar panel" },
   { group: "Panel", keys: "X", text: "Give up on a change stuck over a minute" },
@@ -2178,13 +2178,33 @@ function remoteChain(verb, subject) {
   return null
 }
 
+var REMOTE_WORDS = { create: "creating", start: "starting", startConsole: "starting", stop: "stopping", restart: "restarting", remove: "deleting" }
+
+// Every command of one change, built before the first one runs, or null.
+// data: { templates, vms, lanes } as that host last sent them.
+function remoteSteps(host, socket, verb, subject, data) {
+  var names = remoteChain(verb, subject)
+  if (!names || !subject) return null
+  var d = data || {}
+  var out = names.map(function(step) {
+    return { step: step, argv: remoteStepArgv(host, socket, step, { name: trim(subject.name), template: trim(subject.template),
+      templates: d.templates, vms: d.vms, lanes: d.lanes, created: verb === "create" }) }
+  })
+  return out.every(function(s) { return s.argv !== null }) ? out : null
+}
+
+function gaveUpText(verb, name, host) {
+  return "Gave up waiting for " + verb + " " + name + "; it may still finish on " + host
+}
+
 // 255 is ssh's own exit and 124 the time limit: the command may have finished.
 function remoteStepFailure(info) {
   var f = info || {}
   var what = trim(f.verb) + " " + f.name + " on " + f.host
   if (f.code === 255 || f.code === 124)
     return "The connection was lost while " + what + "; whether it finished there is not known. u looks again"
-  return what + ": " + processFailure({ verb: "it", code: f.code, reason: f.reason, command: f.command, stdout: f.stdout, stderr: f.stderr })
+  if (f.reason) return what + ": " + f.command + " " + f.reason
+  return what + ": " + processFailure({ verb: "it", code: f.code, stderr: f.stderr })
 }
 
 function remoteTui(appId, name, host, argv) {
@@ -2211,8 +2231,12 @@ function remoteSshCommand(row, host, keys, home) {
 }
 
 function remoteConsoleTarget(row, state, host, keys, home) {
-  if (!row || !isHostName(host) || !actionFor(row, state, "console")) return null
-  var appId = consoleAppId(row.kind, row.name)
+  return row && actionFor(row, state, "console") ? remoteConsole(row, host, keys, home) : null
+}
+
+// Without asking what the row offers: also for a VM that was just started.
+function remoteConsole(row, host, keys, home) {
+  var appId = isHostName(host) ? consoleAppId(row.kind, row.name) : ""
   if (!appId) return null
   appId += "." + host
   var argv = remoteTui(appId, row.name, host, row.kind === "disposable"
@@ -2611,6 +2635,12 @@ function listActions(state, c, presetCount) {
   }
 }
 
+// What a row key stands for, also when the row does not offer it.
+function verbMeant(row, key) {
+  var running = !!row && row.runtime === "running"
+  return ({ s: running ? "stop" : "start", r: "restart", x: "remove", enter: "console" })[key] || ""
+}
+
 // Why a key is not there, for the hint under the list.
 function hiddenReason(row, state, verb) {
   var s = state || {}
@@ -2621,7 +2651,8 @@ function hiddenReason(row, state, verb) {
     return verb === "start" || verb === "startConsole" || verb === "restart" ? startBlocked(s) : ""
   }
   if (!row) return ""
-  if (s.remote && verb === "console" && row.runtime !== "running") return "start it on that host first"
+  if (s.remote && verb === "console" && row.runtime !== "running")
+    return row.kind === "disposable" ? hiddenReason(row, s, "startConsole") : "start it on that host first"
   if (row.kind === "permanent" && row.ownership === "removed") return "removed, pending apply"
   if (row.kind === "disposable") {
     if (oldStyleName(row)) return "nixarchy no longer accepts this name; " + (row.runtime === "running" ? "stop it with nixarchy vm stop -- " : "remove it with nixarchy vm rm -- ") + row.name
