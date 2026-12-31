@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 80
 author: olafkfreund
 ---
@@ -65,6 +65,9 @@ logs in and types the command.
 - Tests on real hosts use only VMs made for the test.
 
 ## Open questions
+
+Approved 2026-12-31 under the owner's standing approval of 2026-12-30 ("i preapprove
+all intent/spec and plans"), with the recommended answers.
 
 1. **What if the host stops the user's services at logout?** Recommended: refuse to
    start and show the one command that fixes it. A VM that dies without a word when
