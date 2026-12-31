@@ -285,6 +285,9 @@ remote host stay there; `nixarchy vm rm NAME` on that host removes them.
 - 6: switching or closing between `stop` and the next step, `ssh` missing → 6 of 6
 - 6 red: `s`, `r`, `c`, `x` on a remote row with the code of c38bebf → "Not on a remote host yet", nothing sent
 - 6 again after the diff review: the same groups on the fixed code → 16, 14, 20 and 6 passed (one expected text updated to the new wording), plus 9 of 9 for the fixes
+- 7: live on one real host the owner allowed, lingering on, no VMs before: create and start (built in 29 s with the panel closed; the connection closed by itself), console in a window named after VM and host, restart, stop, delete, each compared with that host's own list → all as asked; its list empty again, plugin link, `shell.json`, `apps.nix` and local VMs here as before, bar healthy
+- 7: not tried live: `X` in the log of a remote start, the bar popup
+- 7: found and fixed: the form for another host spoke of AI assist (`CreateForm.qml`)
 - O10: the same local start, stop, restart, delete and create on c38bebf and here → identical command logs and titles
 - 2: `node tests/run.js` → 294 passed, 0 failed
 

@@ -353,7 +353,7 @@ FocusScope {
       // Why there is no describe field, when there is none.
       Text {
         anchors.verticalCenter: parent.verticalCenter
-        visible: !root.form.editing && !(root.features.agent && root.features.aiAssist !== false)
+        visible: root.host === "" && !root.form.editing && !(root.features.agent && root.features.aiAssist !== false)
         text: root.features.aiAssist === false ? "AI assist is off in the widget's settings"
           : "AI assist: needs claude as the default agent (codex is a follow-up)"
         textFormat: Text.PlainText
