@@ -212,6 +212,7 @@ FocusScope {
     MicrovmState.lastError = ""
     helpOpen = false
     swallowEnter = false   // a release lost while the surface was shut
+    formThere = null
     closeConfirm()
     Qt.callLater(root.focusForMode)
   }
@@ -255,13 +256,14 @@ FocusScope {
   function openRequestedForm() {
     var r = root.formRequest
     if (!r || !MicrovmState.upstreamReady) return
+    if (root.remoteHost) { root.formRequest = null; return }   // it was asked for this machine
     openForm(r.kind, r.field, r.preset)
   }
 
   // c, IPC create, or the menu's {"create":true}. preset: its index, if one was picked.
   function openForm(kind, field, preset) {
     root.formRequest = null
-    if (!MicrovmState.localOnly()) return
+    if (root.remoteHost) { openFormThere(); return }
     if (!MicrovmState.featureState.upstreamOk) {
       // While checking, the line under the list says so by itself.
       if (MicrovmState.upstreamReady) MicrovmState.lastError = MicrovmState.upstreamError
@@ -275,6 +277,22 @@ FocusScope {
     MicrovmState.resetAgent(root.surface)
     createForm.start(kind || "disposable", field)
     if (preset !== undefined) createForm.pickPreset(preset)
+  }
+
+  // The form for the host on screen, with what that host has now. A copy, so a
+  // host that is left leaves what was typed as it is; submitting checks again.
+  // null: the form is about this machine.
+  property var formThere: null
+
+  function openFormThere() {
+    var there = MicrovmState.remote
+    var why = Model.hiddenReason(null, root.features, "create")
+    if (!why && !there.templates) why = "the templates of " + there.host + " are not read yet"
+    if (why) { MicrovmState.lastError = why; return }
+    setMode("form")
+    MicrovmState.lastError = ""
+    root.formThere = { target: MicrovmState.target, rows: there.allRows, templates: there.templates, features: there.features }
+    createForm.start("disposable", "name")
   }
 
   // m on a row: the template of a disposable VM, every field of a
@@ -322,7 +340,7 @@ FocusScope {
   // threw every field away and showed a busy notice instead. The footer already
   // says why, in both the form and the review.
   function submitForm(form) {
-    if (!MicrovmState.submit(form, root.surface)) return
+    if (!(root.formThere ? MicrovmState.changeRemote(root.formThere.target, "create", form) : MicrovmState.submit(form, root.surface))) return
     root.reviewForm = null
     setMode(Model.startAfterCreate(form) ? "log" : "list")
   }
@@ -338,7 +356,7 @@ FocusScope {
     root.formRequest = null
     // Read the old mode before assigning: leaving the form ends any call it
     // started, so a reply cannot land against a form that is gone.
-    if (root.mode === "form" && next !== "form") MicrovmState.resetAgent(root.surface)
+    if (root.mode === "form" && next !== "form") { MicrovmState.resetAgent(root.surface); root.formThere = null }
     // Whatever was typed into the secrets fields goes with the mode, a mistaken paste included.
     if (root.mode === "secrets" && next !== "secrets") { secretName.text = ""; secretRef.text = ""; root.secretProblem = "" }
     if (root.mode === "forwarding" && next !== "forwarding") clearForwarding()
@@ -376,6 +394,7 @@ FocusScope {
     if (verb === "console") { if (MicrovmState.console_(row, host)) root.closeRequested(); return }
     if (verb === "logs") { if (MicrovmState.logs(row, host)) root.closeRequested(); return }
     if (verb === "copy") { MicrovmState.copyName(row.name); return }
+    if (host !== "") { changeThere(row, verb); return }
     if (verb === "copySsh") { MicrovmState.copySsh(row); return }
     if (verb === "duplicate") { if (Model.actionFor(row, root.features, "duplicate")) openDuplicate(row); return }
     if (verb === "remove") { askRemove(row); return }
@@ -388,10 +407,28 @@ FocusScope {
     else if (verb === "restart") { if (MicrovmState.restart(row) && row.kind === "disposable") setMode("log") }
   }
 
+  // The question keeps the host and the VM it is about; changeRemote refuses
+  // when either is another by the time of the answer.
+  function changeThere(row, verb) {
+    var why = Model.hiddenReason(row, root.features, verb)
+    if (why) { MicrovmState.lastError = why; return }
+    if (MicrovmState.mutating) { MicrovmState.lastError = MicrovmState.busyText(); return }
+    var target = MicrovmState.target
+    function go() {
+      if (MicrovmState.changeRemote(target, verb, row) && verb !== "stop" && verb !== "remove") setMode("log")
+    }
+    var question = Model.remoteQuestion(verb, row, target.host)
+    if (question) ask(go, question.message, question.label)
+    else go()
+  }
+
   function keyAtCursor(key) {
     if (!cursorActive || !cursorRow) return
     var verb = Model.verbForKey(cursorRow, root.features, key)
-    if (verb) dispatch(cursorRow.key, verb)
+    if (verb) { dispatch(cursorRow.key, verb); return }
+    if (root.remoteHost === "") return
+    var why = Model.hiddenReason(cursorRow, root.features, Model.verbMeant(cursorRow, key))
+    if (why && Model.verbMeant(cursorRow, key)) MicrovmState.lastError = why
   }
 
   function apply() {
@@ -522,8 +559,8 @@ FocusScope {
 
   property int hostIndex: 0
   property string hostNotice: ""
-  // A build or change under way is this machine's, also while a host is shown.
-  readonly property string hereText: root.remoteHost !== "" ? " on this machine" : ""
+  // Where the build in the log, and the change under way, belong.
+  readonly property string logTitle: MicrovmState.streamTitle + (MicrovmState.streamTitle ? Model.hostTail(MicrovmState.streamHost, root.remoteHost) : "")
 
   function openHosts() {
     root.hostNotice = ""
@@ -684,7 +721,7 @@ FocusScope {
     }
     // Above the row keys so it can never be read as a lower-case x, which
     // deletes. Capital X only, and only while the offer stands.
-    if (key === "X") { if (MicrovmState.escapable && !MicrovmState.streaming) MicrovmState.abandon(); return }
+    if (key === "X") { if (MicrovmState.canGiveUp) MicrovmState.abandon(); return }
     if (key === "S") {
       if (!root.listActions.stopAgents) return
       var epoch = MicrovmState.stopAgentsEpoch
@@ -735,6 +772,11 @@ FocusScope {
     Keys.onPressed: function(event) {
       if (!root.confirmOpen) {
         if (root.mode === "forwarding") root.handleForwardingKey(event)
+        // A build on another host may hang there; one here has no way out by key.
+        else if (root.mode === "log" && event.text === "X" && MicrovmState.opHost !== "" && MicrovmState.canGiveUp) {
+          MicrovmState.abandon()
+          event.accepted = true
+        }
         return
       }
       // ConfirmDialog.handleKey knows Escape, Left/Right/Tab/Backtab and
@@ -778,7 +820,7 @@ FocusScope {
       onDeleteRequested: {
         root.formRequest = null
         if (root.presetArmed) { root.presetArmed = false; return }
-        if (root.remoteHost !== "") MicrovmState.localOnly()
+        if (root.remoteHost !== "") root.keyAtCursor("x")
         else if (root.cursorActive && root.cursorRow) root.askRemove(root.cursorRow)
       }
       onCloseRequested: {
@@ -921,10 +963,12 @@ FocusScope {
           id: createForm
           visible: root.mode === "form"
           anchors.fill: parent
-          rows: MicrovmState.allRows
-          templates: MicrovmState.templates
+          host: root.formThere ? root.formThere.target.host : ""
+          rows: root.formThere ? root.formThere.rows : MicrovmState.allRows
+          templates: root.formThere ? root.formThere.templates : MicrovmState.templates
           sshKeys: MicrovmState.sshKeys
-          features: MicrovmState.featureState   // this machine's, whatever the other surface shows
+          // This machine's, whatever the other surface shows, unless opened for a host.
+          features: root.formThere ? root.formThere.features : MicrovmState.featureState
           covered: root.helpOpen
           hostHome: MicrovmState.home
           foreground: root.foreground
@@ -1423,7 +1467,7 @@ FocusScope {
             text: problem !== "" ? problem
               : MicrovmState.sshNames === null ? "Reading ~/.ssh/config…"
               : MicrovmState.sshNames.length === 0 ? "No hosts in ~/.ssh/config. Add one there and it can be turned on here."
-              : "Names from ~/.ssh/config. Only a host that is on, and shown, is contacted. Nothing there can be changed yet."
+              : "Names from ~/.ssh/config. Only a host that is on, and shown, is contacted. Its disposable VMs can be changed, permanent ones only looked at."
                 + (MicrovmState.sshSkipped > 0 ? " Files not read (over 64 KiB, or more than 32): " + MicrovmState.sshSkipped + "." : "")
             textFormat: Text.PlainText
             color: problem !== "" ? Commons.Color.urgent : root.dim
@@ -1450,7 +1494,7 @@ FocusScope {
           visible: root.mode === "log"
           anchors.fill: parent
           lines: MicrovmState.log
-          title: MicrovmState.streamTitle
+          title: root.logTitle
           running: MicrovmState.streaming
           exitCode: MicrovmState.streamExit
           foreground: root.foreground
@@ -1466,7 +1510,7 @@ FocusScope {
           anchors.fill: parent
           rows: root.rows
           features: root.features
-          pendingKey: root.remoteHost !== "" ? "" : MicrovmState.pendingKey   // not a namesake there
+          pendingKey: MicrovmState.opHost === root.remoteHost ? MicrovmState.pendingKey : ""   // not a namesake elsewhere
           pendingVerb: MicrovmState.pendingVerb
           cursorIndex: root.cursorIndex
           cursorActive: root.cursorActive
@@ -1642,7 +1686,7 @@ FocusScope {
             // The list itself says how a host's login is going.
             upstreamOk: root.features.upstreamOk || (!!MicrovmState.remote && !root.features.upstreamError), upstreamError: root.features.upstreamError,
             presetArmed: root.presetArmed, agentNotice: root.agentNotice,
-            streaming: MicrovmState.streaming, streamTitle: MicrovmState.streamTitle + root.hereText, streamExit: MicrovmState.streamExit,
+            streaming: MicrovmState.streaming, streamTitle: root.logTitle, streamExit: MicrovmState.streamExit,
             hint: root.hintText, rowPending: root.remoteHost === "" && !!root.cursorRow && root.cursorRow.pending, apply: root.listActions.apply })
           textFormat: Text.PlainText
           color: MicrovmState.streaming || root.listActions.apply ? Commons.Color.accent : root.dim
@@ -1676,7 +1720,7 @@ FocusScope {
             id: abandonButton
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
-            visible: MicrovmState.escapable && !MicrovmState.streaming && root.remoteHost === ""
+            visible: MicrovmState.canGiveUp
             iconText: Model.Glyph.stop
             tooltipText: "Give up on " + MicrovmState.pendingVerb + "  (X)"
             foreground: root.foreground
@@ -1693,8 +1737,8 @@ FocusScope {
             elide: Text.ElideRight
             text: MicrovmState.mutating && !MicrovmState.streaming
               ? Model.workingText({ verb: MicrovmState.pendingVerb,
-                                    key: Model.pendingName(MicrovmState.pendingKey) + root.hereText,
-                                    escapable: MicrovmState.escapable && !MicrovmState.streaming && root.remoteHost === "" })
+                                    key: Model.pendingName(MicrovmState.pendingKey) + Model.hostTail(MicrovmState.opHost, root.remoteHost),
+                                    escapable: MicrovmState.canGiveUp })
               : ""
             textFormat: Text.PlainText
             color: root.dim

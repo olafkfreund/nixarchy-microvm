@@ -79,7 +79,7 @@ installing edits their configuration and enabling writes `shell.json`.
 | `schema.json` | The JSON Schema handed to the agent. One copy, read at runtime and by the tests. |
 | `qmldir` | Declares `MicrovmState` a singleton, so the bar and the menu share one instance. |
 | `MicrovmState.qml` | Data, polling, the upstream verdict, the operation lock, the stream log, the agent call, and every `Process`. |
-| `RemoteHost.qml` | One visit to another host over ssh, read-only: the login, its polls, its rows, its close. `MicrovmState` makes one per pick. |
+| `RemoteHost.qml` | One visit to another host over ssh: the login, its polls, its rows, at most one change at a time, its close. `MicrovmState` makes one per pick. |
 | `MicrovmView.qml` | Interaction: modes (list / form / review / log / hosts), cursor, filter, confirmations, keys. Shared by both surfaces. |
 | `VmList.qml`, `CreateForm.qml`, `LogView.qml`, `ShortcutSheet.qml`, `StepBar.qml` | Drawing pieces used by the view. |
 | `Panel.qml` | The bar widget host: glyph, `KeyboardPanel` popup, and IPC target `nixarchy.microvm.bar`. |
@@ -241,12 +241,24 @@ is the check that keeps this paragraph honest.
   every argument is single-quoted, and one holding a quote, a backslash, a
   control or a non-ASCII character is refused, never repaired. No other function
   builds an ssh command to a host.
-- **A remote host is only read, and only when picked.** *(by hand)* It must be on
-  in `~/.config/nixarchy/microvm/hosts`, picked, and a surface open; the reads
-  are the fixed table `REMOTE_READS`. Everything that changes something calls
-  `MicrovmState.localOnly()` first. The user's ssh configuration is read as text
-  (`Model.parseSshConfig`), never with `ssh -G`, which can run its `Match exec`
-  commands. A failed login is not retried without a key press.
+- **A remote host is contacted only when picked, and changed only by four fixed
+  steps.** *(by hand)* It must be on in `~/.config/nixarchy/microvm/hosts`,
+  picked, and a surface open. The reads are the fixed table `REMOTE_READS`; the
+  changes are `create`, `run`, `stop` and `rm` of one disposable VM, built only by
+  `Model.remoteStepArgv` and sent only by `MicrovmState.changeRemote`. Everything
+  else that changes something calls `MicrovmState.localOnly()` first. The user's
+  ssh configuration is read as text (`Model.parseSshConfig`), never with `ssh -G`,
+  which can run its `Match exec` commands. A failed login is not retried without a
+  key press.
+- **A remote change belongs to the host it was asked for.** *(by hand)* A question
+  and the form keep a target (`MicrovmState.target`: host and number of the pick) and
+  the VM as it was; if either differs at the answer, nothing is sent, here or there.
+  All commands of a change are built before the first runs, and it is never
+  repeated. It counts in the shared lock (`opRemote`), and `RemoteHost.leave()` waits
+  for its end: the one case where a connection outlives the surfaces.
+- **Nothing is started on a remote host without a sure "yes" on lingering, or when
+  an agent lane there cannot be turned off** (`Model.startBlocked`,
+  `Model.laneFlags`).
 - **The hosts file is rewritten only when it was read whole.** *(by hand)* A line
   that is not a host name, or a read error other than "not there", blocks
   writing, and a change counts only once it is saved.

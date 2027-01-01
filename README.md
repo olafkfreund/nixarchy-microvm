@@ -204,8 +204,13 @@ until you turn one on; only a host that is on, and that you picked, is ever
 contacted, and only while the panel or the menu is open. Opening either always
 starts on this machine, and the bar icon counts this machine's VMs only.
 
-- On a remote host you can read the list, open consoles, follow logs and copy
-  names. Every key that would change something says so and does nothing.
+- On a remote host you can read the list, open consoles, follow logs, copy
+  names, and create, start, stop, restart and delete **disposable** VMs with the
+  same keys as here. Stop, restart and delete ask first and name the host.
+- Permanent VMs, templates of existing VMs, secrets, shares, agent forwarding,
+  forced stop, presets, AI assist and apply stay on this machine; their keys say so.
+- Starting a VM there needs lingering, or it would stop when the login ends. If it
+  is off, the panel shows the command to run on that host.
 - It uses your own `ssh` and its configuration, and never asks for anything:
   the login must work without a password prompt, and the host key must already
   be saved. [Host keys](docs/usage.md#host-keys) in the guide shows how, also

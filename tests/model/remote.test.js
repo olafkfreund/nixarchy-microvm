@@ -246,7 +246,7 @@ test("remote rows are the rows this machine would show for the same answers", ()
     ["9old running", "down stopped", "flake failed", "off stopped", "queued none pending", "run running", "up running"])
 })
 
-test("a remote row offers console, logs and copy, and nothing that changes the host", () => {
+test("a remote row whose list is not good offers console, logs and copy, and nothing that changes the host", () => {
   const state = Model.remoteState(HELP, { ok: true })
   eq([state.upstreamOk, state.remote, state.upstreamError], [true, true, ""])
   const rows = remoteRows(READS)
@@ -265,9 +265,15 @@ test("remote rows say why a key does nothing", () => {
   const state = Model.remoteState(HELP, { ok: true })
   const rows = remoteRows(READS)
   const at = n => rows.find(r => r.name === n)
-  for (const verb of ["start", "stop", "restart", "edit", "remove", "duplicate", "secrets", "startForwarding", "create"])
+  for (const verb of ["edit", "duplicate", "secrets", "startForwarding", "forceStop"])
     eq(Model.hiddenReason(at("run"), state, verb), "not on a remote host yet", verb)
-  eq(Model.hiddenReason(at("off"), state, "console"), "start it on that host first")
+  for (const verb of ["start", "stop", "restart", "remove", "create"])
+    ok(/could not be read; u tries again/.test(Model.hiddenReason(at("run"), state, verb)), verb)
+  eq(Model.hiddenReason(at("up"), state, "stop"), "not on a remote host yet")
+  ok(/could not be read; u tries again/.test(Model.hiddenReason(at("off"), state, "console")))
+  eq(Model.hiddenReason(at("down"), state, "console"), "start it on that host first")
+  eq(["s", "r", "x", "enter", "q"].map(k => Model.verbMeant(at("run"), k)), ["stop", "restart", "remove", "console", ""])
+  eq(Model.verbMeant(at("off"), "s"), "start")
   eq(Model.hiddenReason(at("run"), state, "console"), "")
   eq(Model.hiddenReason(at("up"), Model.remoteState(HELP, Model.emptyPending()), "console").includes("nixarchy.pkg"), true)
   ok(!Model.actionsFor(at("up"), Model.remoteState(HELP, Model.emptyPending())).some(a => a.verb === "console"))
@@ -320,8 +326,8 @@ test("header, note and empty text name the state of the host", () => {
   eq(Model.remoteSummary(rows, { host: "box", phase: "ready", loaded: true }, "update nixarchy"), "update nixarchy")
   eq(Model.remoteStaleText("Cannot reach it · u tries again"), "May be out of date: Cannot reach it · u tries again")
   eq(Model.focusTarget({ mode: "hosts" }), "hosts")
-  for (const key of "cipaSXsrmxYtfd".split("")) ok(Model.changesSomething(key), key)
-  for (const key of "elyuvznoh?/j".split("").concat(["", "enter"])) ok(!Model.changesSomething(key), key)
+  for (const key of "ipaSmYtfd".split("")) ok(Model.changesSomething(key), key)
+  for (const key of "elyuvznoh?/jcsrxX".split("").concat(["", "enter"])) ok(!Model.changesSomething(key), key)
 })
 
 test("a permanent VM waits for its line, so it is never wrongly called the flake's", () => {
