@@ -90,7 +90,7 @@ const APPS_NIX = "{ pkgs, ... }:\n{\n  programs.nixarchy.apps = {\n  };\n\n" +
   "}\n"
 
 const PENDING_JSON = JSON.stringify({
-  ok: true, neverApplied: false, base: "/etc/nixos/hosts/p620", count: 2,
+  ok: true, neverApplied: false, base: "/etc/nixos/hosts/desktop", count: 2,
   changes: [
     { marker: "opt:" + PATH + "p1", file: "apps", line: "…", change: "added" },
     { marker: ":microvm", file: "services", line: "…", change: "on" }

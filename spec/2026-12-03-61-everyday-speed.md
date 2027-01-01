@@ -153,7 +153,7 @@ PR #60 once that merges.
   harmless.
 - **Count width.** The bar gets wider by one or two characters while VMs run.
   `showCount` turns that off.
-- **Hosts:** p620 and razer run the plugin. A plugin update only, with no
+- **Hosts:** the desktop and the laptop run the plugin. A plugin update only, with no
   rebuild.
 
 ## Verification
@@ -172,7 +172,7 @@ PR #60 once that merges.
   - `consoleWindow`: an exact class, the `t1` / `t1-x` case, bad JSON, and a
     bad address.
 - `nix flake check`, `nix build` and `omarchy plugin validate`.
-- **Live on p620, by AGENTS.md "Verifying live":**
+- **Live on the desktop, by AGENTS.md "Verifying live":**
   - `c`, Enter: `shell-1` runs.
   - `p`, then `1`: from a preset with VMs listed.
   - Enter on stopped `t1`: the build log, then its console.

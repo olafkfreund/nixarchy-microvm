@@ -422,7 +422,7 @@ nix flake check --all-systems --no-build
 nix build && omarchy plugin validate "$(readlink -f result)"
 ```
 
-Live on p620, by AGENTS.md "Verifying live" (install with the shell stopped).
+Live on the desktop, by AGENTS.md "Verifying live" (install with the shell stopped).
 Afterwards: `nixarchy vm rm t1 t2`, remove the test `p1` line with
 `nixarchy-opt-remove`, and check the bar is healthy.
 

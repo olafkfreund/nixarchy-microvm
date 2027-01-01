@@ -37,7 +37,7 @@ after every step.
 
 ## Findings
 
-Recorded 2026-09-24 on **p620**, not razer — the steps name razer, and that
+Recorded 2026-09-24 on **the desktop**, not the laptop — the steps name the laptop, and that
 label is wrong for this run. Everything else in the procedure was followed:
 shell stopped, the built copy swapped in for the Home Manager symlink, shell
 restarted, bar confirmed healthy (`pluginBarApiFor` 0, `target omarchy.bar` 1),
@@ -65,7 +65,7 @@ the other.
 
 **finding 5: still not determined** (second attempt, same day).
 
-The menu was enabled on p620 and everything else in this section was checked,
+The menu was enabled on the desktop and everything else in this section was checked,
 but the destruction test — a plugin reload with the menu open — was not
 attempted: the shell had already crashed once and needed several restarts to
 settle during this session, and forcing another reload to answer a question
@@ -110,7 +110,7 @@ host has none, so the list rendered empty.
 **Deviation, recorded 2026-09-24 before implementation: steps 1 and 2 are
 deferred, and the code steps run first.**
 
-Both are live determinations on a desktop. The attempt was made on p620, where
+Both are live determinations on a desktop. The attempt was made on the desktop, where
 a Hyprland 0.56.0 session with quickshell 0.3.1 is running and the plugin is
 installed as the owner's Home Manager symlink into the nix store. Three reasons
 to stop, and the owner agreed:
@@ -118,9 +118,9 @@ to stop, and the owner agreed:
 - AGENTS.md's live procedure requires that the owner not be using the desktop.
   They were using it — the session driving this work runs on it. Step 1 stops
   the shell, which AGENTS.md notes blanks the bar.
-- Both steps name razer in their commit subjects. p620 is not razer, and
-  AGENTS.md's Known follow-ups still lists "Wire p620 to this flake", so a
-  finding recorded here under a razer label would be false provenance.
+- Both steps name the laptop in their commit subjects. The desktop is not the laptop, and
+  AGENTS.md's Known follow-ups still lists "Wire the desktop to this flake", so a
+  finding recorded here under a laptop label would be false provenance.
 - A symlinked plugin does not reload, so testing means replacing the owner's
   installed plugin and restoring the Home Manager link afterwards.
 
@@ -139,12 +139,12 @@ the steps keep their numbers so the trail matches this plan.
    nixarchy-service-enable`. → verify by adding a `## Findings` section to this
    file: `finding 1: exit emitted | no exit emitted`, with both `mutating`
    readings, whether a pid was visible, the date and the host. Commit
-   `docs(plan): record finding 1 on razer (#23)`.
+   `docs(plan): record finding 1 on the laptop (#23)`.
 2. **Live determination: finding 5.** No code. Open the menu (`omarchy-shell
    shell toggle nixarchy.microvm '{}'`), trigger a plugin reload, then with
    nothing open read `views` and `polls` twice, 30 s apart. → verify by
    appending `finding 5: hold leaked | hold not leaked` with both readings to
-   `## Findings`. Commit `docs(plan): record finding 5 on razer (#23)`.
+   `## Findings`. Commit `docs(plan): record finding 5 on the laptop (#23)`.
 3. **`Model.js`: the three pure strings.** `commandName(argv)` — basename of
    `argv[0]`, `"nixarchy-pkg"` when the path ends
    `/nixarchy.pkg/bin/nixarchy-pkg`, `""` for null or empty argv.
@@ -296,7 +296,7 @@ cover them.
 **`nix flake check`** after every step: manifest, entry points, the `files`
 list, no symlinks, no `pacman`/`yay`, no hex colours, and `node tests/run.js`.
 
-**Live, on razer**, per AGENTS.md's "Verifying live": `nix build`, then with the
+**Live, on the laptop**, per AGENTS.md's "Verifying live": `nix build`, then with the
 shell stopped — `while quickshell kill -p "$OMARCHY_PATH/shell" --any-display
 >/dev/null 2>&1; do :; done`, `rm -rf
 ~/.config/omarchy/plugins/nixarchy.microvm`, `cp -rL result

@@ -11,7 +11,7 @@ Closes #6.
 ## Problem
 
 `~/.config/nixarchy/services.nix` is written once and never regenerated. A
-user whose file predates nixarchy's `#@ microvm` row (razer: created
+user whose file predates nixarchy's `#@ microvm` row (the laptop: created
 2026-09-01) can fill in the whole permanent form and review, and only then
 does the write fail with `no service 'microvm' in …/services.nix` from
 `nixarchy-service-enable`. Nothing is written, but there is no warning

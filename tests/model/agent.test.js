@@ -93,7 +93,7 @@ test("fill → validate → snippet equals a typed form; hostile values only rea
   eq(Model.submitArgvs(hostile, rows, TEMPLATES, HOME, STATE_DIR, { upstreamOk: true, pkgScript: "/x" }), null)
 })
 
-// The envelope claude -p --output-format json printed on razer, 2026-09-21,
+// The envelope claude -p --output-format json printed on the laptop, 2026-09-21,
 // with an expired login (exit 1). Trimmed to the fields that matter.
 const EXPIRED = JSON.stringify({ type: "result", subtype: "success", is_error: true, api_error_status: null,
   terminal_reason: "api_error", num_turns: 1, result: "Failed to authenticate: OAuth session expired and could not be refreshed" })

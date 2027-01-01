@@ -20,14 +20,14 @@ the console line. `hintText` in the view is unchanged.
 2. `Model.js:1210`: add `&& !s.vmSetTemplate`. → Verify with
    `node tests/run.js`, all passing.
 3. Check and ship: run `nix flake check`, the fresh-clone validate, and a
-   live check on razer (a copy of the build installed per AGENTS.md
+   live check on the laptop (a copy of the build installed per AGENTS.md
    "Verifying live": the popup with the cursor on a stopped disposable VM
    shows no `m:` hint). Then push and open a PR linking intent, spec and
    plan, with "Closes #4". → Verify with a still of the popup and CI green.
 
-*Live result (razer, 2026-09-21):* pass. With the cursor on a stopped disposable VM, no `m:` hint appears above the footer. The check ran on one test
+*Live result (the laptop, 2026-09-21):* pass. With the cursor on a stopped disposable VM, no `m:` hint appears above the footer. The check ran on one test
 build that merged every fix branch, installed as a copy per AGENTS.md, so
-one control grant covered #4–#9. Razer was restored afterwards: its plugin
+one control grant covered #4–#9. The laptop was restored afterwards: its plugin
 link, no demo VMs, do-not-disturb off, and `apps.nix`/`services.nix`
 byte-identical.
 

@@ -23,7 +23,7 @@ ships the answer in its own typelib,
 property whose setter is `setRunning`. There is no `terminate()` and no
 `kill()`; `signal(int)` is the whole facility.
 
-Measured on razer against that same Quickshell, in a four-process bench config
+Measured on the laptop against that same Quickshell, in a four-process bench config
 outside this plugin (not the plugin itself, and one version only):
 
 | what was done | what happened |
@@ -339,7 +339,7 @@ runtime behaviour this repository does not and cannot unit-test. The plan must
 not claim otherwise. `nix flake check` covers the manifest, the `files` list
 and the usual bans.
 
-Live, on razer, per AGENTS.md's "Verifying live": install a copy with the shell
+Live, on the laptop, per AGENTS.md's "Verifying live": install a copy with the shell
 stopped, wait for `omarchy-shell shell ping`, confirm the bar is healthy first.
 Test VMs `t1`, `t2` disposable and `p1` permanent. **`nixarchy-apply` is not
 run as part of any of this.**

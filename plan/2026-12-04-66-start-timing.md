@@ -146,7 +146,7 @@ nix build && omarchy plugin validate "$(readlink -f result)"
 
 Live, per AGENTS.md "Verifying live": a copy installed with the shell stopped.
 
-1. On p620, `nixarchy vm create t1 --template agent-claude` (prebuilt), then
+1. On the desktop, `nixarchy vm create t1 --template agent-claude` (prebuilt), then
    `run --detach t1`.
 2. Open the overview. The card reads `last start 0.x s · prebuilt`.
 3. `t2 --template shell` (not prebuilt): its list row shows the flake

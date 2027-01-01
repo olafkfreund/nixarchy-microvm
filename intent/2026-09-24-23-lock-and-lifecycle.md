@@ -30,7 +30,7 @@ and delete is refused from both surfaces (`:218`) with a stale
 **This one is unverified.** It hinges on whether Quickshell's `Process` emits
 `exited(code)` when exec itself fails. If it does, the lock clears and this is
 a design fragility — one holder, no watchdog, no escape — rather than a live
-bug. The check, on razer: take `nixarchy-service-enable` off `PATH`, press `c`
+bug. The check, on the laptop: take `nixarchy-service-enable` off `PATH`, press `c`
 through a permanent create, then read `mutating` from
 `omarchy shell nixarchy.microvm.bar status` and try a second action.
 
@@ -128,7 +128,7 @@ assist. No change to what any command does.
 ## Open questions
 
 1. **Should (1) and (5) be confirmed on a live desktop before this proceeds?**
-   Both checks are written above and both need razer. If `Process` does emit an
+   Both checks are written above and both need the laptop. If `Process` does emit an
    exit on a failed exec, (1) is hardening rather than a fix, and its priority
    in the spec changes. Proposal: run both, record the answers in the spec.
 2. **Do the swallowed exit codes belong here?** `unitsProcess`,

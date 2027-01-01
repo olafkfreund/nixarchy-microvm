@@ -44,5 +44,5 @@ nothing else to break: row keys already act on `cursorRow`.
 ## Verification
 
 - A table test in `tests/model/rows.test.js` covering every row above.
-- Live on razer, with three VMs: open the popup, ↓ then `y`, and `wl-paste`
+- Live on the laptop, with three VMs: open the popup, ↓ then `y`, and `wl-paste`
   gives the first row's name. Do the same in the menu, and from `/` then ↓.

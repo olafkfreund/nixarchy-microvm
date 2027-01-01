@@ -73,7 +73,7 @@ nixarchy-podman, nixarchy-pkg):
 
 - This new public repository, `github.com/olafkfreund/nixarchy-microvm`, and
   its GitHub Pages site.
-- nixarchy hosts that add it through `programs.nixarchy.plugins`. p620 has
+- nixarchy hosts that add it through `programs.nixarchy.plugins`. The desktop has
   the microvm service commented out today. Host wiring is a separate change,
   made after this one merges.
 - Runtime requirements, all on `PATH`:

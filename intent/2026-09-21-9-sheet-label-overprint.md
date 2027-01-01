@@ -13,7 +13,7 @@ Closes #9.
 In the `?` shortcut sheet, the Form group's key label `tab  ↓ / shift+tab  ↑`
 (`Model.js:56`) is wider than the key column and draws over its
 description, "Next / previous field". Seen in the bar popup (the 456 px
-card) on razer.
+card) on the laptop.
 
 ## Proposed outcome
 

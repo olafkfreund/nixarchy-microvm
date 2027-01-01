@@ -369,7 +369,7 @@ nix flake check
 nix build && omarchy plugin validate "$(readlink -f result)"
 ```
 
-Live on p620, by AGENTS.md "Verifying live" and the memory note on shell
+Live on the desktop, by AGENTS.md "Verifying live" and the memory note on shell
 restarts. Use the Hyprland signature from the directory with `.socket.sock`,
 and run the restart in the foreground.
 

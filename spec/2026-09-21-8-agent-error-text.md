@@ -21,7 +21,7 @@ intent: intent/2026-09-21-8-agent-error-text.md
   `parseAgentReply(out)` only when `code === 0` and the envelope's
   `is_error` isn't true. Otherwise `agentError = Model.agentFailure(…)`.
   An `is_error` reply with exit 0 counts as a failure too.
-- **stdin:** before changing anything, I check on razer whether a Quickshell
+- **stdin:** before changing anything, I check on the laptop whether a Quickshell
   `Process` leaves claude's stdin open (the 3 s warning in stderr). If it
   does, set `stdinEnabled: false` or equivalent and confirm the warning is
   gone. If it's already closed, change nothing and say so in the plan.
@@ -44,14 +44,14 @@ stderr, then to the exit code, so the worst case is a generic message.
 ## Verification
 
 - Node tests in `tests/model/agent.test.js`, all using real envelopes from
-  razer: the expired-login envelope gives its `result`; stderr with only
+  the laptop: the expired-login envelope gives its `result`; stderr with only
   the stdin warning gives "the agent failed (exit 1)"; exit 0 with a valid
   proposal gives `""`; exit 0 with `is_error` gives its `result`; a
   300-character result is capped.
-- Live on razer: the stdin check described in Design. The failure text
+- Live on the laptop: the stdin check described in Design. The failure text
   itself is covered by the Node test on the real envelope captured there.
 
 ## Open question
 
 None. The owner approved this spec on 2026-09-21 without asking for the live
-logout run, so the check is the Node test on the envelope captured on razer.
+logout run, so the check is the Node test on the envelope captured on the laptop.

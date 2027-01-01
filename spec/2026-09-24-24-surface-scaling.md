@@ -513,7 +513,7 @@ are no symlinks — and nothing about whether a card is the right size. If the t
 helpers in *Model.js candidates* are added, their edge cases (`available <= 0`,
 `total <= 0`, `min > max`) get Node coverage; that is the whole automated surface.
 
-Everything else is live, on razer, following AGENTS.md "Verifying live" — build,
+Everything else is live, on the laptop, following AGENTS.md "Verifying live" — build,
 stop the shell, swap the folder, start, wait for `omarchy-shell shell ping`.
 
 1. **No binding loops, measured against a boundary.** A whole-session grep proves

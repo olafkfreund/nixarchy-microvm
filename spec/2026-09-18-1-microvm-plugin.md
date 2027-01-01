@@ -432,7 +432,7 @@ release each. Detection is per feature where a probe is cheap.
 - **A managed line edited by hand.** Becomes managed-unsupported: visible,
   read-only, never overwritten.
 - **Captures leaking personal content.** distrobox #3 §5 rules.
-- **Hosts.** Nothing changes on p620 until its flake adds the input.
+- **Hosts.** Nothing changes on the desktop until its flake adds the input.
 
 ## Verification
 

@@ -12,7 +12,7 @@ Closes #5.
 
 After the popup or the menu opens, the first ↓ puts the cursor on the second
 row. `reset()` sets `cursorActive = false` and `cursorIndex = 0`, then
-`moveCursor(+1)` clamps `0 + 1`. On razer this sent `y` and then `s` to
+`moveCursor(+1)` clamps `0 + 1`. On the laptop this sent `y` and then `s` to
 demo-new instead of demo-shell, so a VM started that nobody meant to start.
 The row keys act on whatever the cursor is on, so this is a wrong-target
 bug, not a cosmetic one.

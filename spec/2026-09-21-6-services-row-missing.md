@@ -73,12 +73,12 @@ first, and links the upstream issue.
 
 ## Verification
 
-- Node tests: `servicesHasMicrovm` on the razer-style file (no row), on a
+- Node tests: `servicesHasMicrovm` on the laptop-style file (no row), on a
   file with the row commented out, and on one enabled.
   `serviceEnableHeals` on today's reply (false) and on the proposed usage
   (true). `permanentBlocked` for a new permanent VM, an edit, and a
   disposable VM. `submitArgvs` returns null when blocked.
-- Live on razer, whose `services.nix` has no row: flip the kind to
+- Live on the laptop, whose `services.nix` has no row: flip the kind to
   permanent and the warning shows, with Enter doing nothing. Paste the line
   and the warning clears live. Then restore the file from a snapshot and
   diff it.

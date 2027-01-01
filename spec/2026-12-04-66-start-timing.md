@@ -89,7 +89,7 @@ used. The upstream verdict is unchanged, because `timing` is optional.
     fields.
 - `nix flake check` (all blocks), then `nix build` and
   `omarchy plugin validate "$(readlink -f result)"`.
-- **Live** (AGENTS.md "Verifying live"), with a throwaway `t1` on p620,
+- **Live** (AGENTS.md "Verifying live"), with a throwaway `t1` on the desktop,
   where prebuild is on for `agent-claude`:
   - run it, open the overview, and see `last start 0.x s · prebuilt`;
   - a `shell` VM, which is not prebuilt, shows the flake suffix on its row;

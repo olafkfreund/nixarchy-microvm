@@ -108,7 +108,7 @@ size and text sharpness, not about compositor scale.
   "1028 px" card widths stop being fixed constants.
 - `docs/usage.md`, the README and any still or recording whose framing depends
   on the current card size.
-- Every nixarchy host running this plugin, on any monitor; razer and p620 for
+- Every nixarchy host running this plugin, on any monitor; the laptop and the desktop for
   verification.
 - The other four plugins in the `uiScale` camp are a cross-repo follow-up, not
   this issue.

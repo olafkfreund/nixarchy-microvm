@@ -14,7 +14,7 @@ Two steps in this repo's own procedures make the running shell reload, and
 the reload blanks the bar (olafkfreund/nixarchy#847). Only the chevron is
 left, every bar IPC target disappears, and the ai-mirror control dialog,
 which is drawn by a bar widget, can't appear, so control requests lapse
-silently. Both happened on razer on 2026-09-21:
+silently. Both happened on the laptop on 2026-09-21:
 
 - **`docs/capture.sh --teardown`** restores all four saved files with
   `rm -f` + `cp -a`, including `~/.config/omarchy/shell.json`, even when

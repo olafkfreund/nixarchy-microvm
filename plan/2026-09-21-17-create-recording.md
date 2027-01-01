@@ -8,7 +8,7 @@ spec: spec/2026-09-21-17-create-recording.md
 
 ## Approved decisions (from the spec)
 
-- Recorded on razer, which now runs the fixed plugin (`ra9mx9…`, since
+- Recorded on the laptop, which now runs the fixed plugin (`ra9mx9…`, since
   2026-09-21), per AGENTS.md "Retaking the captures".
 - The take, in the bar popup: `c`; Tab to Name, type `demo-new`; Tab to
   Template, ↓ into the list and move to `node`, Enter; Enter to create;
@@ -23,7 +23,7 @@ spec: spec/2026-09-21-17-create-recording.md
 
 ## Steps
 
-1. **Capture on razer:**
+1. **Capture on the laptop:**
    - Ask for control through ai-mirror.
    - Stage: snapshot `apps.nix`/`services.nix`, run `docs/capture.sh
      --setup`, note and set do-not-disturb, check the workspace is empty,
@@ -47,9 +47,9 @@ spec: spec/2026-09-21-17-create-recording.md
 5. **After merge:** the live page returns 200 for both `rec-create` files,
    with sizes matching. → Verify with `curl`.
 
-*How step 1 actually ran (razer, 2026-09-21):* ai-mirror 2.0 on razer
+*How step 1 actually ran (the laptop, 2026-09-21):* ai-mirror 2.0 on the laptop
 could not type into layer-shell panels (fixed upstream in ai-mirror#26, not
-yet on razer), so after the owner's grant the take was one guarded `wtype`
+yet on the laptop), so after the owner's grant the take was one guarded `wtype`
 process: control held and the popup layer up, checked once, with a 60 s
 timeout. Teardown removed the `demo-*` VMs and restored do-not-disturb, but
 did **not** run `capture.sh --teardown`: its `shell.json` restore blanks the
