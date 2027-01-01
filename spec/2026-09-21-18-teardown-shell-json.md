@@ -95,5 +95,5 @@ anything else", because the ai-mirror dialog lives in the bar.
   the repo's tests, since `capture.sh` is doc tooling.
 - **`nix flake check`** (no symlinks, no hex colours) and the fresh-clone
   validate.
-- **On razer, with the owner's go:** the new step 1 run once, followed by
+- **On the laptop, with the owner's go:** the new step 1 run once, followed by
   0 `pluginBarApiFor` lines and a full bar.

@@ -12,7 +12,7 @@ Closes #4.
 
 On every stopped disposable row, the hint under the list reads "m: changing
 the template needs nixarchy vm set-template (nixarchy#762)". That is false on
-any nixarchy since 2026-09-19: `m` is shown, and it works. On razer it changed
+any nixarchy since 2026-09-19: `m` is shown, and it works. On the laptop it changed
 demo-python from python to shell. `Model.hiddenReason` (`Model.js:1210`)
 returns this text for `edit` without checking whether set-template was
 detected, and `MicrovmView.hintText` asks for `edit` on every row.

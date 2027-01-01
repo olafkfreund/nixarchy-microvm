@@ -174,7 +174,7 @@ behaves exactly as today:
   streamed log.
 - **Restart on a VM that never stops** holds the lock for up to 90 s. That is
   the same bound as delete, with `X` offered after 60 s.
-- **Shells:** `p620` and `razer` run the plugin. Nothing here needs root, a
+- **Shells:** the desktop and the laptop run the plugin. Nothing here needs root, a
   rebuild or a shell restart beyond a normal plugin update.
 
 ## Verification
@@ -202,7 +202,7 @@ behaves exactly as today:
   - `upstreamFeatures` on old and new help text.
   - `REFUSED_SHARES` equals the fixture.
 - `nix flake check`, `nix build` and `omarchy plugin validate`.
-- **Live, by AGENTS.md "Verifying live", on p620:**
+- **Live, by AGENTS.md "Verifying live", on the desktop:**
   - `t1` with `~/tmp/share-test:/work` read-only: a write in the guest
     doesn't reach the host.
   - `t2` with `:rw`: the write reaches the host.

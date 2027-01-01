@@ -256,7 +256,7 @@ test("buttonsFor shows one button per verb", () => {
   eq(Model.buttonsFor(Object.assign({}, row("permanent", "p1"), { pending: false }), ALL).map(a => a.verb), ["console", "copySsh", "restart", "stop", "logs", "edit", "remove", "duplicate", "copy"])
 })
 
-// razer's services.nix (2026-09-01): a header, the module, no microvm row.
+// the laptop's services.nix (2026-09-01): a header, the module, no microvm row.
 const SERVICES_OLD = "# Services and system settings, as NixOS configuration.\n{ ... }:\n{\n    # services.flatpak.enable = true;  #@ flatpak  # For software nixpkgs does not carry.\n}\n"
 const ROW = "    # programs.nixarchy.services.microvm.enable = true;  #@ microvm  # Permanent NixOS sandboxes"
 

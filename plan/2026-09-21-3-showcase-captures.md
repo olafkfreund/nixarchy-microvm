@@ -8,7 +8,7 @@ spec: spec/2026-09-21-3-showcase-captures.md
 
 ## Approved decisions (from the spec)
 
-- Captures come from the verified razer run of 2026-09-21, kept in
+- Captures come from the verified laptop run of 2026-09-21, kept in
   `~/.cache/nixarchy-microvm-captures-3/`. Every still and a frame sheet of
   every video were checked. None shows an SSH key, a key filename, or any
   window but the plugin.
@@ -48,7 +48,7 @@ step and `(#3)`.
 
 1. **File bugs A–F** as six issues in `olafkfreund/nixarchy-microvm`, each
    with the evidence from the intent's list (file:line, how it was
-   reproduced on razer), labelled `bug`. There is no commit. The numbers go
+   reproduced on the laptop), labelled `bug`. There is no commit. The numbers go
    into the PR description. → Verify with `gh issue list` showing six new
    open issues.
 2. **`docs/img/`**: copy the eleven published files from the cache under

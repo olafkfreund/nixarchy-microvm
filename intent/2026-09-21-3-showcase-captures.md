@@ -15,12 +15,12 @@ AI assist end to end. The README and the Pages site can only show what those
 files show. The nixarchy Pages site mentions the plugin in
 `docs/manual/sandboxes.md` and `docs/manual/plugins.md` but shows none of it.
 
-A full keyboard-driven run on razer (2026-09-21, 1920×1080, plugin at
+A full keyboard-driven run on the laptop (2026-09-21, 1920×1080, plugin at
 `481e6c5`) produced new captures of every flow and verified each one. The run
 also found six bugs, listed below. They are out of scope here, but the
 captures must not show a bug as if it were intended behaviour.
 
-## Test results (razer, 2026-09-21)
+## Test results (the laptop, 2026-09-21)
 
 | # | Flow | Result |
 | - | ---- | ------ |

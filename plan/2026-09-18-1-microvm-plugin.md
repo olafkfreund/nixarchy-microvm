@@ -478,7 +478,7 @@ in the same commit.
    needs nothing extra: it evaluates `hyprland.lua` with a stub `o.bind`,
    so any bind reached through `bindings.lua` is listed by its description.
    Verified: `nix flake check`, `nix build` = 14 files, `omarchy plugin
-   validate` 0, the module's text for a custom chord, and on p620
+   validate` 0, the module's text for a custom chord, and on the desktop
    `hyprctl binds` plus the Super+K record list show `SUPER ALT + V →
    MicroVMs`.
 
@@ -493,7 +493,7 @@ in the same commit.
 
 9. **After step 15, live p1 checks: Enter names the picked key.** The
    decisions table gave permanent Enter as `ssh -p <port> dev@localhost`.
-   Live on p620 that failed with "Permission denied" whenever the key picked
+   Live on the desktop that failed with "Permission denied" whenever the key picked
    in the form was not one ssh offers by default (here
    `bbs_agent_ed25519.pub`). `Model.sshArgv(port, sshKey, keys, home)` now
    adds `-i ~/.ssh/<file without .pub> -o IdentitiesOnly=yes` when the row's
@@ -568,7 +568,7 @@ in the same commit.
   byte-identical to their pre-step-7 backups, `nixarchy-pkg pending` is 0.
   The dev copy stays at `~/.config/omarchy/plugins/nixarchy.microvm`.
 
-**Live, permanent VM on a real unit (after the p620 rebuild, 2026-09-18).**
+**Live, permanent VM on a real unit (after the desktop rebuild, 2026-09-18).**
 `microvm@p1` (shell, port 2222, key, `autostart = false`): start → 0 (polkit
 prompt answered on screen), plugin row `permanent:p1 running managed`; the
 unit's journal read without a prompt, guest booted with sshd; the plugin's

@@ -35,7 +35,7 @@ none: grep shows the view is the only writer outside the state.
 
 - QML, so no Node test. The grep `agentError =` in `CreateForm.qml` must
   come back empty.
-- Live on razer: `i`, a sentence, Enter, then Esc while it's thinking. The
+- Live on the laptop: `i`, a sentence, Enter, then Esc while it's thinking. The
   field shows "cancelled" in the urgent colour. Close and reopen the form,
   and it's cleared. Then an expired login (verified with #8) shows its
   message.

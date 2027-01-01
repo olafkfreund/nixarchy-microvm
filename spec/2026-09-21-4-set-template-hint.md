@@ -35,5 +35,5 @@ None beyond the three rows below. The permanent branch isn't touched.
   `hiddenReason(row, {vmSetTemplate: true}, "edit") === ""`; with `false`,
   the #762 text; running, "stop it first…".
 - `node tests/run.js` and `nix flake check`.
-- Live on razer: the popup with a stopped disposable VM under the cursor
+- Live on the laptop: the popup with a stopped disposable VM under the cursor
   shows no `m:` hint.

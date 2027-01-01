@@ -26,7 +26,7 @@ The fixed texts:
    There's no commit. → Verify that the issue URL exists and goes into
    `docs/upstream.md` in step 6.
 2. **Tests first** (`tests/model/rows.test.js` and `form.test.js`):
-   - `servicesHasMicrovm`: false on razer's file shape (header, `{ ... }:`,
+   - `servicesHasMicrovm`: false on the laptop's file shape (header, `{ ... }:`,
      no marker); true when the row is commented out; true when enabled.
    - `serviceEnableHeals`: false on today's reply ("nixarchy: no service
      '--help' in …"); true on `usage: nixarchy-service-enable <id>\n  A
@@ -51,7 +51,7 @@ The fixed texts:
    `onFileChanged`, as `appsFile` does) sets `servicesRow`. A `Process`
    `serviceHelpProbe`, started in `probe()`, sets `serviceHeals`.
    `featureState.servicesRow` is `servicesRow || serviceHeals`. → Verify
-   with `qs log` on razer showing no errors.
+   with `qs log` on the laptop showing no errors.
 5. **`CreateForm.qml`**: `submit()` refuses while
    `Model.permanentBlocked(form, features)` gives a reason, and moves focus
    to Kind. Under the Kind line, a `Text` in `Color.urgent` shows the reason
@@ -61,7 +61,7 @@ The fixed texts:
 6. **Docs**: in `docs/usage.md`, the troubleshooting entry says the form
    warns first, and gains the upstream link; `docs/upstream.md` gets a row
    for the new nixarchy issue. → Verify by reading them.
-7. **Live on razer** (its `services.nix` has no row; snapshot it first):
+7. **Live on the laptop** (its `services.nix` has no row; snapshot it first):
    - `c`, then Space: the warning shows, and Enter stays on the form;
    - paste the template line into `services.nix`: the warning clears
      without reopening, and Enter reaches the review; Esc, no write;
@@ -71,9 +71,9 @@ The fixed texts:
 8. **Check and ship**: `node tests/run.js`, `nix flake check`, the
    fresh-clone validate, a PR with "Closes #6". → Verify that CI is green.
 
-*Live result (razer, 2026-09-21):* pass. On razer's own services.nix (no row), flipping to permanent showed the reason under Kind and Enter stayed on the form (nothing written). Pasting the template line cleared the warning live, and Enter then reached the review with the normal "Runs:" line. The file was restored from the snapshot and compared byte for byte. The check ran on one test
+*Live result (the laptop, 2026-09-21):* pass. On the laptop's own services.nix (no row), flipping to permanent showed the reason under Kind and Enter stayed on the form (nothing written). Pasting the template line cleared the warning live, and Enter then reached the review with the normal "Runs:" line. The file was restored from the snapshot and compared byte for byte. The check ran on one test
 build that merged every fix branch, installed as a copy per AGENTS.md, so
-one control grant covered #4–#9. Razer was restored afterwards: its plugin
+one control grant covered #4–#9. The laptop was restored afterwards: its plugin
 link, no demo VMs, do-not-disturb off, and `apps.nix`/`services.nix`
 byte-identical.
 

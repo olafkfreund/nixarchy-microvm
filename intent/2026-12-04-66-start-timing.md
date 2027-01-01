@@ -10,7 +10,7 @@ author: olafkfreund
 
 nixarchy#2088 added `timing` to `nixarchy vm list --json` for disposable VMs:
 `{build_ms, start_ms, source, at}` for the last run. `source` is `prebuilt`
-or `flake`. It is now live on p620 and razer, with
+or `flake`. It is now live on the desktop and the laptop, with
 `programs.nixarchy.vm.prebuild` set.
 
 The plugin drops it. `Model.js` parses `name`, `template`, `running`, `dir`,

@@ -11,7 +11,7 @@ before the permanent recording. The hero stays `rec-start`.
 
 ## Design
 
-### Capture (razer, after it runs nixarchy with #844)
+### Capture (the laptop, after it runs nixarchy with #844)
 
 Procedure: AGENTS.md "Retaking the captures". Stage with `docs/capture.sh
 --setup` (`demo-shell` and `demo-python`), turn on do-not-disturb, use an
@@ -71,7 +71,7 @@ It doesn't autoplay (only the hero does). The poster is the existing
 
 - `docs/img` grows by about 1–1.5 MB, to about 6 MB, under the 8 MB limit.
   The flake check enforces it.
-- It depends on #844 merging and razer being rebuilt. If that stalls, this
+- It depends on #844 merging and the laptop being rebuilt. If that stalls, this
   waits.
 
 ## Verification

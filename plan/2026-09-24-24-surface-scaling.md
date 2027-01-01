@@ -204,7 +204,7 @@ is the right size. The only genuinely pure logic is step 1's two helpers;
 everything else is QML binding. `node tests/run.js` is 70 passed / 0 failed
 today and must rise by exactly the cases step 1 adds, and by nothing else.
 
-Live, on razer, per AGENTS.md "Verifying live": `nix build`, kill the shell until
+Live, on the laptop, per AGENTS.md "Verifying live": `nix build`, kill the shell until
 nothing is left to kill, `rm -rf ~/.config/omarchy/plugins/nixarchy.microvm`,
 `cp -rL result` into place, `chmod -R u+w`, `omarchy-restart-shell`, wait for
 `omarchy-shell shell ping`.

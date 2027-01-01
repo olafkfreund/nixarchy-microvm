@@ -11,7 +11,7 @@ Closes #7.
 ## Problem
 
 When AI assist fails (expired login, timeout, no usable answer), "asking
-claude…" disappears and nothing replaces it. On razer, an expired OAuth
+claude…" disappears and nothing replaces it. On the laptop, an expired OAuth
 session looked exactly like silence. `MicrovmView.qml:350` binds
 `agentError: MicrovmState.agentError` into the form, but
 `CreateForm.start()` and `startEdit()` (`CreateForm.qml:80`, `:87`) assign

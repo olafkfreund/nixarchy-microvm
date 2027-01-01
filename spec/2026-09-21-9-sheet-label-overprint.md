@@ -33,5 +33,5 @@ None. The docs don't quote this entry.
 ## Verification
 
 - The Node test above.
-- Live on razer: the `?` sheet in the popup and in the menu, with the Form
+- Live on the laptop: the `?` sheet in the popup and in the menu, with the Form
   group readable, checked in a still.

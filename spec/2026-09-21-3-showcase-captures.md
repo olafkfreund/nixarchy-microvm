@@ -16,7 +16,7 @@ intent: intent/2026-09-21-3-showcase-captures.md
 - Both upstream issues the docs describe as pending are closed:
   nixarchy#762 (`run --detach`, `console`, `set-template`) on 2026-09-19, and
   nixarchy-pkg#19 (`opt replace`) the same day. The run confirmed both on
-  razer. The text that says "today" in `README.md:83`, `docs/usage.md:149`
+  the laptop. The text that says "today" in `README.md:83`, `docs/usage.md:149`
   and `:262`, and the "Without it" column in `docs/upstream.md`, describes an
   older install.
 
