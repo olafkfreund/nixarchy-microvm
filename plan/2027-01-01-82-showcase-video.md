@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 82
 tiers:
   1: "light — media files swapped, docs/img budget is a check"
