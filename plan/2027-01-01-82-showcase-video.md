@@ -74,7 +74,8 @@ Revert the merge.
 
 ## Deviations
 
-None yet.
+- Step 1: `rec-remote.mp4` stays, because the 1.1.0 release notes link to it on the
+  published site. The page no longer uses it; only the WebM copy is removed.
 
 ## Evidence
 
