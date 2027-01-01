@@ -78,4 +78,16 @@ None yet.
 
 ## Evidence
 
+- 1: c4342e0
+- 2: 683c4c2
+- 3: 6bfa55c
+- O1: `jekyll build` and a headless browser → the video is the first figure, its first frame shown
+- O2: a search for the old wording in `docs/` and `README.md` → no match; both stills looked at
+- O3: `shellcheck docs/capture-stage.sh` → clean; the script itself was not run again
+- O4: `nix flake check` → pass; `node tests/run.js` → 295 passed, 0 failed
+
 ## Review triage
+
+- codex-diff r1: 2 findings
+- codex-diff r1 F1 README and page do not say that a confirmed change outlives the panel => fixed (README.md, docs/index.md)
+- codex-diff r1 F2 caption promises the same buttons as for local VMs => fixed (docs/index.md)

@@ -180,7 +180,7 @@ the host. **Permanent VMs there are only looked at.**
 </figure>
 <figure class="shot">
   <img src="img/remote.png" alt="The list titled MicroVMs on workshop, with demo-build and demo-cache running and demo-web stopped" loading="lazy">
-  <figcaption>The title names the host. Its disposable VMs have the same buttons as yours; <em>demo-cache</em> was just created there.</figcaption>
+  <figcaption>The title names the host. Its disposable VMs can be started, stopped, restarted and deleted; <em>demo-cache</em> was just created there.</figcaption>
 </figure>
 </div>
 
@@ -228,8 +228,8 @@ already saved. [Host keys](usage/#host-keys) in the manual shows how.
   and a key that does not apply to a row is absent rather than broken. Press
   <kbd>?</kbd> for all of them.
 - **No daemon, no wrapper.** It runs `nixarchy-vm` and `systemctl` from your
-  `PATH`, as you. A closed surface does nothing, and the only background work
-  is a slow check that keeps the glyph honest.
+  `PATH`, as you. A closed surface starts nothing new: a job you started runs
+  to its end, and a slow check keeps the glyph honest.
 
 ## A tour
 

@@ -203,8 +203,9 @@ name where nixarchy would forward them by default, as it does for a
 
 `h` lists this machine and every host named in `~/.ssh/config`. All are off
 until you turn one on; only a host that is on, and that you picked, is ever
-contacted, and only while the panel or the menu is open. Opening either always
-starts on this machine, and the bar icon counts this machine's VMs only.
+contacted, and only while the panel or the menu is open. A change you already
+confirmed still runs to its end if you close them. Opening either always starts on
+this machine, and the bar icon counts this machine's VMs only.
 
 - On a remote host you can read the list, open consoles, follow logs, copy
   names, and create, start, stop, restart and delete **disposable** VMs with the
