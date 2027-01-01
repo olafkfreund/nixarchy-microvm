@@ -29,6 +29,7 @@ other.
 
 [![The menu: a running and a stopped disposable VM and a permanent VM pending apply, in one list](docs/img/menu.png)](https://olafkfreund.github.io/nixarchy-microvm/)
 
+[**Watch the one-minute tour**](https://olafkfreund.github.io/nixarchy-microvm/#tour).
 The showcase, with real captures and recordings, is at
 [olafkfreund.github.io/nixarchy-microvm](https://olafkfreund.github.io/nixarchy-microvm/).
 The walkthrough, from install to troubleshooting, is
@@ -62,9 +63,10 @@ The walkthrough, from install to troubleshooting, is
   start failed, a delete gave up waiting, or a permanent unit failed. Text is a
   VM name and a fixed phrase, never command output. The bar icon shows the
   running count, `•` while a change waits for apply, and `…` during a build.
-- **Looks at your other machines.** `h` lists the hosts in your
+- **Works on your other machines.** `h` lists the hosts in your
   `~/.ssh/config`; turn one on and pick it, and the same list shows its VMs,
-  with their consoles and logs. Nothing on another host can be changed yet. See
+  with their consoles and logs. Its disposable VMs can be created, started,
+  stopped, restarted and deleted; permanent ones are only looked at. See
   [Remote hosts](#remote-hosts).
 - **One change at a time.** While a start, stop, delete, create or edit runs,
   every other change is refused with a reason, from either surface, and

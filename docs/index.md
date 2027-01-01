@@ -6,14 +6,14 @@ layout: home
 NixOS MicroVMs for the [Omarchy](https://omarchy.org) shell on
 [nixarchy](https://olafkfreund.github.io/nixarchy/). Both kinds of VM nixarchy
 has, in one list on the bar and behind a key, and a new one is a form away.
-New in 1.1: the VMs on your other machines, in the same list.
+New in 1.2: create, start, stop and delete disposable VMs on your other machines
+too, from the same list.
 
-<figure class="shot">
-  <video controls autoplay muted loop playsinline preload="metadata" aria-label="Recording of starting a disposable VM from the bar popup, its output in the panel">
-    <source src="img/rec-start.webm" type="video/webm">
-    <source src="img/rec-start.mp4" type="video/mp4">
+<figure class="shot" id="tour">
+  <video controls autoplay muted loop playsinline preload="metadata" aria-label="One-minute tour: finding a VM and opening its console, creating one, then creating and deleting one on the host workshop">
+    <source src="img/showcase.mp4" type="video/mp4">
   </video>
-  <figcaption>A VM started from the bar with <kbd>s</kbd>. The panel follows the command, and the VM ends up running in the background, ready for its console.</figcaption>
+  <figcaption>The plugin in one minute, without sound. Real screenshots, mostly one per key press, with the waiting cut.</figcaption>
 </figure>
 
 ## Who it is for
@@ -55,6 +55,14 @@ programs.nixarchy.services.microvm.machines.build = {   # a permanent VM,
 **One glyph in the bar** says how your VMs are. It is dim when nothing runs,
 in the accent colour when something does, and red when a permanent VM's unit
 has failed.
+
+<figure class="shot">
+  <video controls muted loop playsinline preload="metadata" aria-label="Recording of starting a disposable VM from the bar popup, its output in the panel">
+    <source src="img/rec-start.webm" type="video/webm">
+    <source src="img/rec-start.mp4" type="video/mp4">
+  </video>
+  <figcaption>A VM started from the bar with <kbd>s</kbd>. The panel follows the command, and the VM ends up running in the background, ready for its console.</figcaption>
+</figure>
 
 **One list** shows every VM, running first, each with a badge for its kind, its
 template and its state: *stopped*, *not built yet*, *pending apply*, or
@@ -161,17 +169,9 @@ until you are done.
 
 Press <kbd>h</kbd>, turn on a host from your `~/.ssh/config` with
 <kbd>space</kbd>, and press <kbd>enter</kbd>: the same list shows that machine's
-VMs. Open a console there, follow a log, copy a name.
-**Looking only:** nothing on another machine can be created, started, stopped or
-deleted from here.
-
-<figure class="shot">
-  <video controls muted loop playsinline preload="none" poster="img/remote.png" aria-label="Recording of turning on the host workshop, seeing its two VMs, and opening a console in one of them">
-    <source src="img/rec-remote.webm" type="video/webm">
-    <source src="img/rec-remote.mp4" type="video/mp4">
-  </video>
-  <figcaption><kbd>h</kbd>, <kbd>space</kbd> to turn <em>workshop</em> on, <kbd>enter</kbd> to show it, and <kbd>enter</kbd> on a VM for its console. The waiting is cut.</figcaption>
-</figure>
+VMs. Open a console there, follow a log, and create, start, stop, restart or
+delete its disposable VMs with the keys you already know. Every question names
+the host. **Permanent VMs there are only looked at.**
 
 <div class="shot-pair">
 <figure class="shot">
@@ -179,8 +179,8 @@ deleted from here.
   <figcaption>Only a host that is on, and that you picked, is contacted, and the list is read only while the panel is open.</figcaption>
 </figure>
 <figure class="shot">
-  <img src="img/remote.png" alt="The list titled MicroVMs on workshop, with demo-build running and demo-web stopped" loading="lazy">
-  <figcaption>The title names the host. The buttons that would change something are gone.</figcaption>
+  <img src="img/remote.png" alt="The list titled MicroVMs on workshop, with demo-build and demo-cache running and demo-web stopped" loading="lazy">
+  <figcaption>The title names the host. Its disposable VMs have the same buttons as yours; <em>demo-cache</em> was just created there.</figcaption>
 </figure>
 </div>
 
