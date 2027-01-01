@@ -53,6 +53,8 @@ sudo useradd -r -g sshd -d /var/empty -s "$bin/nologin" sshd
 sudo useradd -M -d /home/ws -s "$bin/bash" -G kvm -p '*' ws
 sudo mkdir -p "$ws" /home/ws /var/empty
 sudo loginctl enable-linger ws
+# The ssh server starts from this session, so a login there is asked about `dev`.
+sudo loginctl enable-linger dev
 mkdir -p ~/.ssh && chmod 700 ~/.ssh
 ssh-keygen -q -t ed25519 -N '' -C demo -f ~/.ssh/id_ed25519
 sudo ssh-keygen -q -t ed25519 -N '' -f "$ws/hk"

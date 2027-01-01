@@ -29,6 +29,7 @@ other.
 
 [![The menu: a running and a stopped disposable VM and a permanent VM pending apply, in one list](docs/img/menu.png)](https://olafkfreund.github.io/nixarchy-microvm/)
 
+[**Watch the one-minute tour**](https://olafkfreund.github.io/nixarchy-microvm/#tour).
 The showcase, with real captures and recordings, is at
 [olafkfreund.github.io/nixarchy-microvm](https://olafkfreund.github.io/nixarchy-microvm/).
 The walkthrough, from install to troubleshooting, is
@@ -62,9 +63,10 @@ The walkthrough, from install to troubleshooting, is
   start failed, a delete gave up waiting, or a permanent unit failed. Text is a
   VM name and a fixed phrase, never command output. The bar icon shows the
   running count, `•` while a change waits for apply, and `…` during a build.
-- **Looks at your other machines.** `h` lists the hosts in your
+- **Works on your other machines.** `h` lists the hosts in your
   `~/.ssh/config`; turn one on and pick it, and the same list shows its VMs,
-  with their consoles and logs. Nothing on another host can be changed yet. See
+  with their consoles and logs. Its disposable VMs can be created, started,
+  stopped, restarted and deleted; permanent ones are only looked at. See
   [Remote hosts](#remote-hosts).
 - **One change at a time.** While a start, stop, delete, create or edit runs,
   every other change is refused with a reason, from either surface, and
@@ -201,8 +203,9 @@ name where nixarchy would forward them by default, as it does for a
 
 `h` lists this machine and every host named in `~/.ssh/config`. All are off
 until you turn one on; only a host that is on, and that you picked, is ever
-contacted, and only while the panel or the menu is open. Opening either always
-starts on this machine, and the bar icon counts this machine's VMs only.
+contacted, and only while the panel or the menu is open. A change you already
+confirmed still runs to its end if you close them. Opening either always starts on
+this machine, and the bar icon counts this machine's VMs only.
 
 - On a remote host you can read the list, open consoles, follow logs, copy
   names, and create, start, stop, restart and delete **disposable** VMs with the
